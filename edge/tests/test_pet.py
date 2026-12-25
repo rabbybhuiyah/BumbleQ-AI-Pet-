@@ -93,7 +93,7 @@ def test_introduces_itself_only_on_arrival():
 
 def test_stops_when_told_and_ignores_its_own_echo():
     from pet.ears import echo, wants_quiet
-    assert all(map(wants_quiet, ("Stop, Bumblebee.", "Bumble Q, go to sleep", "চুপ করো")))
+    assert all(map(wants_quiet, ("Stop, Bumblebee.", "Bumble Q, go to sleep", "চুপ করো", "Bumble Q off completely", "তুমি বন্ধ হও")))
     assert not any(map(wants_quiet, ("What can you see?", "tell me a story about a bus that would not stop at all")))
     assert echo("I see the clock and you", "Hello! I see the clock, and you.")
     assert not echo("Yes", "Yes, that's me!") and not echo("can you tell me a poem", "I see the clock.")
@@ -116,6 +116,24 @@ def test_feels_a_tap_but_not_speech_or_noise():
     assert taps(quiet + [0.5] + quiet) == 1
     assert taps(quiet + [0.5, 0.1] + quiet + [0.4] + quiet) == 2
     assert taps(quiet + [0.1] + quiet) == 0  # too soft
+    assert taps(quiet + [0.3, 0.003, 0.003, 0.003, 0.003] * 4) == 4  # quick taps
     assert taps(quiet + [0.4] * 8 + quiet) == 0  # speech
     assert taps(quiet + [0.4, 0.003, 0.3, 0.003, 0.4] + [0.05] * 3) == 0  # several sounds in a row
     assert taps([0.05] * 6 + [0.5] + [0.05] * 6) == 0  # a noisy room
+
+
+def test_speaker_ends_with_silence_so_the_last_word_is_heard(monkeypatch):
+    from pet import camera
+
+    class Sock:
+        sent = b""
+
+        def sendall(self, data):
+            self.sent += data[16:]  # without the interleaving and RTP headers
+
+    monkeypatch.setattr(camera, "TAIL_SECONDS", 0.1)
+    sock, word = Sock(), np.full(400, 8000, np.int16)
+    camera.Speaker._send(sock, iter([word, word]), None)
+    silence = mulaw(np.zeros(1, np.int16))
+    assert sock.sent.count(mulaw(word[:1])) == 800
+    assert sock.sent.endswith(silence * 800)

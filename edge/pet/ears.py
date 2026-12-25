@@ -24,7 +24,7 @@ ENGLISH_FROM = 0.5
 HINTS = {"en": {"hotwords": "Bumble Q"}, "bn": {}}  # a hint makes the Bangla model write stray zeros
 _NAME = re.compile(r"\bbumb|\bbamb(?!oo)|[বভ]াম্?[বভ]|[বভ]াম\S*\s+(?:কিউ|কি|কে|খি|খে|খিউ)(?![\u0980-\u09ff])", re.I)
 
-_QUIET = re.compile(r"\b(?:stop|be quiet|shut up|go to sleep|good ?night)\b|থামো|থাম|চুপ|ঘুমাও", re.I)
+_QUIET = re.compile(r"\b(?:stop|be quiet|shut up|go to sleep|good ?night|(?:turn|switch) off|off completely)\b|থামো|থাম|চুপ|ঘুমাও|বন্ধ (?:হ|কর)", re.I)
 
 
 def called(text: str) -> bool:
@@ -86,9 +86,9 @@ class Taps:
     Speech lasts longer, but a clap or a door close by can sound the same.
     """
 
-    PEAK = 0.3
+    PEAK = 0.22
     QUIET = 0.02  # loudness of the quiet around the knock
-    AROUND = 4  # blocks of quiet needed on each side
+    BEFORE, AFTER = 3, 2  # blocks of quiet needed around it, short enough for several taps in a row
     LONGEST = 2  # blocks
 
     def __init__(self) -> None:
@@ -103,18 +103,18 @@ class Taps:
         if not self._knock:
             if quiet:
                 self._before += 1
-            elif self._before >= self.AROUND:
+            elif self._before >= self.BEFORE:
                 self._knock, self._after, self._peak = 1, 0, float(np.abs(block).max())
             else:
                 self._before = 0
             return False
         if quiet:
             self._after += 1
-            if self._after < self.AROUND:
+            if self._after < self.AFTER:
                 return False
             tapped = self._peak >= self.PEAK
             self.reset()
-            self._before = self.AROUND
+            self._before = self.AFTER
             return tapped
         self._knock, self._peak = self._knock + 1, max(self._peak, float(np.abs(block).max()))
         if self._after or self._knock > self.LONGEST:
@@ -193,4 +193,5 @@ class Transcriber:
         segments, _ = self._models[language].transcribe(audio, language=language, vad_filter=True, beam_size=5,
                                              **HINTS[language],
                                              condition_on_previous_text=False)
-        return " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6).strip()
+        text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6)
+        return re.sub(r"^[0০]{2,}", "", text).strip()  # the Bangla model writes zeros for unclear beginnings

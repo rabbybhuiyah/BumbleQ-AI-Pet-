@@ -13,6 +13,7 @@ import threading
 import time
 import urllib.request
 from collections.abc import Iterable
+from itertools import chain
 from urllib.parse import unquote, urlsplit
 from xml.sax.saxutils import escape
 
@@ -37,6 +38,8 @@ def mulaw(pcm: np.ndarray) -> bytes:
     exponent = np.floor(np.log2(x)).astype(np.int32) - 7
     mantissa = (x >> (exponent + 3)) & 0x0F
     return (~(sign | (exponent << 4) | mantissa) & 0xFF).astype(np.uint8).tobytes()
+
+TAIL_SECONDS = 1.5
 
 
 class Speaker:
@@ -68,7 +71,8 @@ class Speaker:
     @staticmethod
     def _send(sock: socket.socket, pieces: Iterable[np.ndarray], stop: threading.Event | None) -> None:
         ssrc, n, clock = int.from_bytes(os.urandom(4), "big"), 0, 0.0
-        for pcm in pieces:
+        # The camera plays late and drops what is left when the connection ends, so silence goes last.
+        for pcm in chain(pieces, [np.zeros(int(TAIL_SECONDS * SPEAKER_RATE), np.int16)]):
             data = mulaw(np.concatenate((pcm, np.zeros(-len(pcm) % PACKET, np.int16))))
             clock = max(clock, time.monotonic())
             for i in range(0, len(data), PACKET):
@@ -79,7 +83,6 @@ class Speaker:
                 sock.sendall(struct.pack(">cBH", b"$", 0, len(packet)) + packet)
                 n, clock = n + 1, clock + PACKET / SPEAKER_RATE
                 time.sleep(max(0.0, clock - time.monotonic()))
-        time.sleep(0.3)  # let the camera play out what it has buffered
 
 
 class _Rtsp:

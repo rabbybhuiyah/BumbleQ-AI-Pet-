@@ -23,8 +23,8 @@ from .ears import TAP, Ears, Transcriber, called, echo, wants_quiet
 from .follow import Follower, Presence, look
 
 log = logging.getLogger("pet")
-AWAKE_SECONDS = 40.0  # after a reply, how long it keeps listening without its name
-ECHO_SECONDS = 1.0  # what the late microphone still brings back after this is caught by echo()
+AWAKE_SECONDS = 15.0  # after a reply, how long it keeps listening without its name
+ECHO_SECONDS = 0.5  # what the late microphone still brings back after this is caught by echo()
 INTRO = "Buzz buzz, Bumble Q is here! I am your little robot pet. Say Bumble Q when you want to talk to me."
 BYE = {"en": "Okay, nap time!", "bn": "আচ্ছা, আমি চুপ করলাম!"}
 OUCH = ("আহ, ব্যথা লাগছে!", "এই, আমার মাথায় টোকা দিলে কে?", "হি হি, সুড়সুড়ি লাগছে!", "উফ! আস্তে, আমি তো ছোট্ট!",
@@ -74,14 +74,17 @@ def main() -> int:
     head.wiggle()
     log.info('awake: say "Bumble Q" to talk')
     presence, awake_until = Presence(), 0.0
+    asleep = False  # told to be quiet: nothing but its name wakes it
     for phrase in ears.phrases():
         if phrase is None:
-            if presence.arrived(bool(see()["people"]), time.monotonic()) and time.monotonic() > awake_until:
+            arrived = presence.arrived(bool(see()["people"]), time.monotonic())
+            if arrived and not asleep and time.monotonic() > awake_until:
                 follower.follow(15)
                 say(INTRO)
             continue
         if phrase is TAP:
-            say(random.choice([line for line in OUCH if line != last_said]))
+            if not asleep:
+                say(random.choice([line for line in OUCH if line != last_said]))
             continue
         text = transcriber.text(phrase)
         if not text or (time.monotonic() > awake_until and not called(text)):
@@ -92,9 +95,10 @@ def main() -> int:
         log.info("You: %s", text)
         if wants_quiet(text):  # it wakes again at "Bumble Q"
             say(BYE[voice.language(text)])
-            awake_until = 0.0
+            awake_until, asleep = 0.0, True
             follower.follow(0)
             continue
+        asleep = False
         follower.follow(120)  # while thinking and speaking; shortened below
         try:
             answer = brain.reply(text, see()["objects"])
