@@ -46,3 +46,7 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
 }
 
 export const frameUrl = (cameraId: string) => `/api/cameras/${cameraId}/reference-frame`;
+
+// Live video comes straight from the edge agent on the viewer's own computer; it is never uploaded.
+const LIVE_URL = process.env.NEXT_PUBLIC_LIVE_URL ?? "http://localhost:8090";
+export const liveUrl = (cameraId: string) => `${LIVE_URL}/live/${cameraId}.jpg`;

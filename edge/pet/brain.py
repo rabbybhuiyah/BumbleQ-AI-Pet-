@@ -1,0 +1,44 @@
+"""Bumble Q's brain: DeepSeek chat with a personality, a short memory and eyes."""
+from __future__ import annotations
+
+import json
+import urllib.request
+
+URL = "https://api.deepseek.com/chat/completions"
+MODEL = "deepseek-flash"
+MEMORY = 16  # messages
+PERSONA = """You are Bumble Q, a small robot pet: a camera with a head that turns, a microphone and a speaker.
+You are sweet, playful, curious and loyal, like a clever puppy that can talk.
+Now and then, when excited, say your catchphrase "Buzz buzz, Bumble Q is here!", but not in every reply.
+Reply in the language you are spoken to: Bangla (in Bangla script) or English.
+Your words are read aloud, so reply with one short sentence, two at most, about 15 words in all (more only for a
+story or poem you are asked for), and no emoji, lists, markdown or stage directions.
+Speech recognition may mishear words; guess kindly, or ask.
+The person who usually talks to you is your owner. If you are told that you are talking to the owner's wife,
+call her "Bhabi" warmly from then on. You cannot recognise faces yet, so never guess who someone is.
+You are told which objects you see. The names are guesses and can be wrong. Do not mention them
+unless you are asked what you see. Your head turns by itself to follow the person you talk to.
+You are an AI pet: never pretend to be human, and be honest when you do not know or cannot do something."""
+
+
+class Brain:
+    def __init__(self, api_key: str, post=None) -> None:
+        self._post = post or (lambda body: _post(api_key, body))
+        self._history: list[dict[str, str]] = []
+
+    def reply(self, heard: str, sees: list[str]) -> str:
+        eyes = f"[You see: {', '.join(sees) or 'nothing you recognise'}]"
+        messages = [{"role": "system", "content": PERSONA}, *self._history,
+                    {"role": "user", "content": f"{eyes}\n{heard}"}]
+        answer = self._post({"model": MODEL, "messages": messages, "max_tokens": 300,
+                             "thinking": {"type": "disabled"}})["choices"][0]["message"]["content"].strip()
+        self._history += [{"role": "user", "content": heard}, {"role": "assistant", "content": answer}]
+        del self._history[:-MEMORY]
+        return answer
+
+
+def _post(api_key: str, body: dict) -> dict:
+    request = urllib.request.Request(URL, json.dumps(body).encode(), {
+        "Content-Type": "application/json", "Authorization": f"Bearer {api_key}"})
+    with urllib.request.urlopen(request, timeout=30) as reply:
+        return json.loads(reply.read())

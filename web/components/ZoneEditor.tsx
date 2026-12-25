@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { api, frameUrl, type Camera, type Heatmap, type Pt, type Zone, type ZoneKind } from "@/lib/api";
+import { api, frameUrl, liveUrl, type Camera, type Heatmap, type Pt, type Zone, type ZoneKind } from "@/lib/api";
 import { HeatmapLayer } from "./HeatmapLayer";
+import { LiveImage } from "./LiveImage";
 
 const KIND: Record<ZoneKind, { label: string; colour: string; help: string }> = {
   line: { label: "Counting line", colour: "var(--zone-line)", help: "Click two points across a doorway. The arrow shows which way counts as “in”." },
@@ -27,6 +28,8 @@ export function ZoneEditor({ camera, zones, canEdit, heatmap, onChanged }: {
     : zones;
   const [error, setError] = useState<string | null>(null);
   const [frameOk, setFrameOk] = useState(camera.has_reference_frame);
+  const [live, setLive] = useState(true);
+  const [liveOk, setLiveOk] = useState<boolean | null>(null); // null while connecting
 
   useEffect(() => {
     if (!stage.current) return;
@@ -124,11 +127,24 @@ export function ZoneEditor({ camera, zones, canEdit, heatmap, onChanged }: {
             // eslint-disable-next-line @next/next/no-img-element -- authenticated API image, not a static asset
             ? <img src={frameUrl(camera.id)} alt={`View from ${camera.name}`} draggable={false} onError={() => setFrameOk(false)} />
             : <div className="placeholder">No camera image yet. It appears here the first time this store’s edge device connects. You can still draw zones now.</div>}
+          {live && <LiveImage url={liveUrl(camera.id)} alt={`Live view from ${camera.name}`} onStatus={setLiveOk} />}
           {heatmap && <HeatmapLayer data={heatmap} />}
           <svg>
             {local.map((z) => shape(z.kind, z.points, z.id, z.name, z.id))}
             {tool && shape(tool, draft, "draft")}
           </svg>
+        </div>
+        <div className="row small muted" style={{ marginTop: 10 }}>
+          <div className="seg" role="group" aria-label="Camera picture">
+            <button aria-pressed={live} onClick={() => { setLiveOk(null); setLive(true); }}>Live</button>
+            <button aria-pressed={!live} onClick={() => setLive(false)}>Still</button>
+          </div>
+          <span role="status">
+            {!live ? "Showing the saved still image."
+              : liveOk ? "Live from the camera. The video stays on this computer."
+              : liveOk === null ? "Connecting to the camera…"
+              : "Live video is unavailable. It only works on the computer running the edge agent, while the agent is running. Retrying…"}
+          </span>
         </div>
       </div>
 

@@ -29,6 +29,18 @@ To add real measurements from a video (run from `edge/`, Python 3.11+):
 pip install -r requirements.txt
 ```
 
+To use the local webcam directly, set the source to `webcam://<index>`
+(OpenCV device index; on Windows DirectShow — probe indices with
+`python -c "import cv2;print([i for i in range(5) if cv2.VideoCapture(i, cv2.CAP_DSHOW).isOpened()])"`).
+Point a camera at it on the command line:
+
+```bash
+python -m agent.main --config samples/config.json --video cam-1=webcam://1 --print
+```
+
+or set the camera's stream URL to `webcam://1` in the dashboard and run the agent
+against the cloud (`--api ... --token ...`).
+
 ```bash
 mkdir -p models && curl -L -o models/yolox_s.onnx https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.onnx
 ```
@@ -40,6 +52,69 @@ python -m agent.main --api http://localhost:8000 --token DEVICE_TOKEN --video CA
 Without `--video`, the agent reads each camera's RTSP address from the cloud
 configuration. `python -m agent.main --config samples/config.json --video cam-1=clip.mp4 --print`
 runs fully offline and prints the buckets.
+
+### Imou camera (local RTSP)
+
+The agent must be able to reach the camera on the local network. Imou cameras
+that support RTSP generally use this address:
+
+```
+rtsp://admin:SAFETY_CODE@CAMERA_IP:554/cam/realmonitor?channel=1&subtype=0
+```
+
+- `SAFETY_CODE` is usually printed on the camera's label. Percent-encode any
+  special characters (`@` becomes `%40`).
+- `CAMERA_IP` is shown by your router; reserve it there so it does not change.
+- `subtype=0` is the main stream, `subtype=1` the lower-resolution one.
+- Support varies by model (battery cameras often have no RTSP), and some models
+  need RTSP or ONVIF switched on in the Imou Life app first.
+
+Check the stream from `edge/`. Keep the quotes: the address contains `&`.
+
+```bash
+python -c "import cv2,sys; ok,f=cv2.VideoCapture(sys.argv[1]).read(); print('OK' if ok else 'FAILED', f.shape if ok else '')" "RTSP_URL"
+```
+
+```bash
+python -m agent.main --config samples/config.json --video "cam-1=RTSP_URL" --print
+```
+
+Then save the address as the camera's stream URL in the dashboard's store settings
+and run the agent with `--api` and `--token`. Never commit the address: it
+contains the camera's password.
+
+### Live view
+
+The camera page shows live video with a named box around each person and everyday object (80 kinds). It comes
+straight from the agent (`--live-port`, default 8090, `0` turns it off) and only
+works in a browser on the computer running the agent; it is not uploaded, and
+people are not blurred in it. A local webcam can only be opened once, so
+`webcam://` sources may have no live view while they are being analysed.
+
+### Bumble Q, the robot pet
+
+`edge/pet` turns an ONVIF pan-tilt camera with a speaker into a talking pet. Say
+"Bumble Q" to talk to it; it looks at you while you talk and introduces itself
+when someone arrives. A tap on its head gets a playful complaint (it listens for a
+short knock, so a clap can do the same), and "stop" or "চুপ করো" sends it back to
+waiting for its wake word. The first start downloads about 3.2 GB of speech models.
+Run from `edge/`, with the agent above running:
+
+```bash
+pip install -r requirements-pet.txt
+```
+
+```bash
+python -m pet.config
+```
+
+```bash
+python -m pet.main
+```
+
+Speech is recognised locally. After the wake word, what was said and the names of
+the objects in view go to DeepSeek, and the replies go to Microsoft Edge's online
+voice service. Turning the head moves the picture, so zones on that camera stop matching.
 
 ## Tests
 

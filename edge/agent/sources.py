@@ -1,7 +1,10 @@
-"""Frame sources: a recorded file (deterministic timestamps) or a live RTSP stream."""
+"""Frame sources: a recorded file (deterministic timestamps), a live RTSP stream,
+or a local webcam via ``webcam://<index>``."""
 from __future__ import annotations
 
 import logging
+import os
+import re
 import time
 from collections.abc import Iterator
 
@@ -13,6 +16,21 @@ log = logging.getLogger("sources")
 
 def is_live(source: str) -> bool:
     return "://" in source
+
+
+def redact(source: str) -> str:
+    """The source with any credentials masked, safe to write to logs."""
+    source = re.sub(r"://.*@", "://***@", source)  # greedy: passwords may contain "@" or "/"
+    return re.sub(r"(?i)([?&](?:password|passwd|pwd|pass|token)=)[^&]*", r"\1***", source)
+
+
+def _open(source: str):
+    """Open a source with cv2. ``webcam://<index>`` opens a local capture device
+    (DirectShow on Windows so indices map to camera devices, not files)."""
+    if source.startswith("webcam://"):
+        index = int(source[len("webcam://"):].strip() or "0")
+        return cv2.VideoCapture(index, cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY)
+    return cv2.VideoCapture(source)
 
 
 def video_duration(path: str) -> float:
@@ -49,15 +67,15 @@ def live_frames(url: str, target_fps: float, reconnect_delay: float = 5.0) -> It
     """Yields (frame, wall-clock timestamp) from a stream, reconnecting forever."""
     interval = 1.0 / target_fps
     while True:
-        cap = cv2.VideoCapture(url)
+        cap = _open(url)
         if not cap.isOpened():
-            log.warning("cannot open %s, retrying in %.0fs", url, reconnect_delay)
+            log.warning("cannot open %s, retrying in %.0fs", redact(url), reconnect_delay)
             time.sleep(reconnect_delay)
             continue
         last = 0.0
         while True:
             if not cap.grab():
-                log.warning("stream %s dropped, reconnecting", url)
+                log.warning("stream %s dropped, reconnecting", redact(url))
                 break
             now = time.time()
             if now - last >= interval:

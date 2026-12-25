@@ -1,0 +1,121 @@
+import io
+import wave
+
+import numpy as np
+import pytest
+
+from pet import brain, config, follow, voice
+from pet.camera import Head, mulaw
+from pet.ears import RATE, Phrases, called
+
+
+def test_mulaw_matches_g711_reference_values():
+    pcm = np.array([0, -1, 32767, -32768, 1000, -1000], np.int16)
+    assert list(mulaw(pcm)) == [0xFF, 0x7F, 0x80, 0x00, 0xCE, 0x4E]
+
+
+def test_phrases_are_cut_at_silence():
+    rng = np.random.default_rng(1)
+    block = lambda level: (rng.standard_normal(1024) * level).astype(np.float32)
+    phrases, found = Phrases(), []
+    for level in [0.001] * 30 + [0.1] * 20 + [0.001] * 5 + [0.1] * 10 + [0.001] * 30 + [0.1] * 1 + [0.001] * 30:
+        out = phrases.feed(block(level))
+        if out is not None:
+            found.append(len(out) / RATE)
+    assert len(found) == 1  # the short pause does not split it, and a click is ignored
+    assert 2.2 < found[0] < 4
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Bumblebee, how are you?", True), ("Bumble Q!", True), ("Bumble queue", True), ("hey bumble bee", True), ("বাম্বলবি তুমি কেমন আছো", True),
+    ("BAMBOKHIK tumi", True), ("ভাম্বল কিউ, তুমি কেমন আছো?", True), ("বাম\ufffdল কিউ, আমার নাম কি?", True), ("ভাম\ufffdো খি, তুমি", True), ("বামো খে, তুমি", True), ("বাম দিকে যাও", False), ("আজকে আমার খুব ভালো লাগছে", False), ("pass me the salt", False), ("bamboo chair", False), ("", False),
+])
+def test_hears_its_name(text, expected):
+    assert called(text) is expected
+
+
+def test_brain_sends_sight_and_keeps_a_short_memory():
+    sent = []
+    post = lambda body: (sent.append(body), {"choices": [{"message": {"content": " Woof! "}}]})[1]
+    b = brain.Brain("k", post)
+    for i in range(20):
+        assert b.reply(f"hello {i}", ["person", "chair"]) == "Woof!"
+    messages = sent[-1]["messages"]
+    assert messages[0]["role"] == "system" and "person, chair" in messages[-1]["content"]
+    assert len(messages) == brain.MEMORY + 2
+    assert sent[-1]["thinking"] == {"type": "disabled"}
+
+
+def test_voice_language_and_decoding():
+    assert (voice.language("Hello"), voice.language("তুমি কেমন আছো?")) == ("en", "bn")
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(24000)
+        w.writeframes((np.sin(np.arange(24000) / 10) * 9000).astype(np.int16).tobytes())
+    pcm = voice.decode(buffer.getvalue())
+    assert pcm.dtype == np.int16 and abs(len(pcm) - 8000) < 50 and abs(pcm).max() > 5000
+
+
+def test_config_round_trip_keeps_other_values(tmp_path):
+    env = tmp_path / ".env"
+    config.save({"A": "1"}, env)
+    config.save({"DEEPSEEK_API_KEY": "x=y"}, env)
+    assert config.load(env) == {"A": "1", "DEEPSEEK_API_KEY": "x=y"}
+
+
+def test_head_always_stops(monkeypatch):
+    calls = []
+
+    def call(self, action, body):
+        calls.append(action)
+        if action == "ContinuousMove":
+            raise OSError
+    monkeypatch.setattr(Head, "_call", call)
+    Head("rtsp://a:b@10.0.0.5/x").wiggle()
+    assert calls == ["ContinuousMove", "Stop"]
+
+
+def test_follows_the_nearest_persons_head():
+    assert follow.step([]) is None
+    assert follow.step([[0.4, 0.25, 0.6, 0.95]]) is None  # already centred
+    pan, tilt, seconds = follow.step([[0.8, 0.2, 1.0, 1.0], [0.1, 0.4, 0.12, 0.5]])
+    assert pan > 0 and tilt == 0 and 0 < seconds <= 0.8  # turns right, to the bigger person
+    assert follow.step([[0.0, 0.2, 0.2, 1.0]])[0] < 0
+    assert follow.step([[0.4, 0.0, 0.6, 1.0]])[1] > 0  # head cut off at the top: look up
+    assert follow.step([[0.4, 0.7, 0.6, 1.0]])[1] < 0
+
+
+def test_introduces_itself_only_on_arrival():
+    p = follow.Presence(away_seconds=120)
+    seen = [(0, 1), (1, 1), (2, 1), (3, 0), (30, 1), (31, 1), (200, 0), (201, 1), (202, 1), (203, 1)]
+    assert [t for t, someone in seen if p.arrived(bool(someone), t)] == [1, 202]
+
+
+def test_stops_when_told_and_ignores_its_own_echo():
+    from pet.ears import echo, wants_quiet
+    assert all(map(wants_quiet, ("Stop, Bumblebee.", "Bumble Q, go to sleep", "চুপ করো")))
+    assert not any(map(wants_quiet, ("What can you see?", "tell me a story about a bus that would not stop at all")))
+    assert echo("I see the clock and you", "Hello! I see the clock, and you.")
+    assert not echo("Yes", "Yes, that's me!") and not echo("can you tell me a poem", "I see the clock.")
+
+
+def test_speaks_sentence_by_sentence(monkeypatch):
+    from pet import voice
+    monkeypatch.setattr(voice, "speak", lambda s: s)
+    assert list(voice.pieces("Hi! I am here. আমি ভালো আছি। তুমি?")) == ["Hi!", "I am here.", "আমি ভালো আছি।", "তুমি?"]
+
+
+def test_feels_a_tap_but_not_speech_or_noise():
+    from pet.ears import Taps
+
+    def taps(levels):
+        t = Taps()
+        return sum(t.feed(np.full(1024, level, np.float32)) for level in levels)
+
+    quiet = [0.003] * 6
+    assert taps(quiet + [0.5] + quiet) == 1
+    assert taps(quiet + [0.5, 0.1] + quiet + [0.4] + quiet) == 2
+    assert taps(quiet + [0.1] + quiet) == 0  # too soft
+    assert taps(quiet + [0.4] * 8 + quiet) == 0  # speech
+    assert taps(quiet + [0.4, 0.003, 0.3, 0.003, 0.4] + [0.05] * 3) == 0  # several sounds in a row
+    assert taps([0.05] * 6 + [0.5] + [0.05] * 6) == 0  # a noisy room

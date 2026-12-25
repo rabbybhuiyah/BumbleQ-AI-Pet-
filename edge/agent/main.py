@@ -15,6 +15,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import liveview
 from .buffer import Outbox
 from .contract import CameraConfig, EdgeConfig, MetricsBatch
 from .detector import YoloxDetector
@@ -49,6 +50,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--model", default=str(DEFAULT_MODEL))
     p.add_argument("--fps", type=float, default=5.0)
     p.add_argument("--outbox", default="outbox.sqlite")
+    p.add_argument("--live-port", type=int, default=8090,
+                   help="port for the dashboard's live view, reachable from this computer only (0 = off)")
     p.add_argument("--print", dest="echo", action="store_true", help="print batches to stdout")
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -83,10 +86,19 @@ def main(argv: list[str] | None = None) -> int:
         else:
             start = time.time() - video_duration(source) if args.end_now else time.time()
             frames = file_frames(source, args.fps, start)
+        on_objects = live[camera.id].set_objects if camera.id in live else None
         detector = YoloxDetector(args.model)  # one session per camera thread
-        for batch in run_camera(camera, frames, detector, args.fps):
+        for batch in run_camera(camera, frames, detector, args.fps, on_objects):
             handle(batch)
         log.info("camera %s finished", camera.name)
+
+    live = {c.id: liveview.LiveCamera(s) for c in config.cameras if (s := overrides.get(c.id, c.source)) and is_live(s)}
+    if args.live_port and live:
+        try:
+            liveview.serve(live, args.live_port)
+            log.info("live view on http://localhost:%d", args.live_port)
+        except OSError as exc:
+            log.warning("no live view, port %d is unavailable: %s", args.live_port, exc)
 
     threads = [threading.Thread(target=work, args=(c,), daemon=True) for c in config.cameras]
     for t in threads:
