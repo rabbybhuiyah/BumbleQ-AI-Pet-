@@ -149,6 +149,8 @@ def test_understands_turn_commands():
     assert c("turn around and look behind you") == "around"
     assert c("Turn your head") == "around"
     assert c("মাথা ঘোরাও") == "around"
+    assert c("In to the left") == "left"  # speech recogniser drops "turn"
+    assert c("what is to the left?") is None
     assert c("nod your head") == "nod"
     assert c("shake your head") == "shake"
     assert c("Look at me!") == "me"
@@ -174,15 +176,19 @@ def test_really_turns_the_head_when_asked():
             self.calls.append((pan, tilt, seconds))
 
     head = Head()
-    assert "left" in commands.perform("left", head, [])
+    note, kind = commands.perform("left", head, [])
+    assert kind == "left" and "left" in note
     assert head.calls and head.calls[0][0] < 0 and head.calls[0][2] > 0  # panned left for a while
     head.calls.clear()
-    assert "cannot see anyone" in commands.perform("me", head, []) and not head.calls
-    assert "look at the person" in commands.perform("me", head, [[0.8, 0.2, 1.0, 1.0]])
+    assert commands.perform("me", head, [])[1] == "unseen" and not head.calls
+    assert commands.perform("me", head, [[0.8, 0.2, 1.0, 1.0]])[1] == "me"
     assert head.calls and head.calls[0][0] > 0  # turned right, towards the person on that side
     head.calls.clear()
     commands.perform("nod", head, [])
     assert len(head.calls) == 2 and sum(c[1] for c in head.calls) == 0  # down then back up
+    # the sentence spoken after a move is fixed for every outcome, in both languages
+    for k in ("left", "right", "up", "down", "around", "me", "centred", "unseen", "nod", "shake", "failed"):
+        assert commands.spoken(k, "en") and commands.spoken(k, "bn")
 
 
 def test_speaker_ends_with_silence_so_the_last_word_is_heard(monkeypatch):

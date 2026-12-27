@@ -107,25 +107,27 @@ def main() -> int:
             continue
         asleep = False
         action = commands.command(text)  # a head turn it was asked for, if any
-        if action is None:
-            follower.follow(120)  # while thinking and speaking; shortened below
-        else:
-            follower.halt()  # it must stand still, or the follow would undo the asked turn
-        did = ""
         if action is not None:
+            follower.halt()  # it must stand still, or the follow would undo the asked turn
             try:
-                did = commands.perform(action, head, see()["people"])
+                did, kind = commands.perform(action, head, see()["people"])
             except (OSError, RuntimeError) as exc:
                 log.warning("could not turn the head: %s", type(exc).__name__)
-                did = "You tried to turn your head, but it did not move."
+                did, kind = "You tried to turn your head, but it did not move.", "failed"
             log.info("moved: %s", did)
-        try:
-            answer = brain.reply(text, see()["objects"], did)
-        except (urllib.error.URLError, OSError, KeyError, ValueError) as exc:
-            code = getattr(exc, "code", None)
-            log.warning("DeepSeek did not answer: %s", {401: "the API key was refused", 402: "the account has no credit"}
-                        .get(code, code or type(exc).__name__))
-            answer = SORRY
+            # Fixed words, chosen after the move really happened: the language model cannot
+            # claim a turn that did not happen.
+            answer = commands.spoken(kind, voice.language(text))
+            brain.remember(text, answer)
+        else:
+            follower.follow(120)  # while thinking and speaking; shortened below
+            try:
+                answer = brain.reply(text, see()["objects"])
+            except (urllib.error.URLError, OSError, KeyError, ValueError) as exc:
+                code = getattr(exc, "code", None)
+                log.warning("DeepSeek did not answer: %s", {401: "the API key was refused", 402: "the account has no credit"}
+                            .get(code, code or type(exc).__name__))
+                answer = SORRY
         say(answer)
         awake_until = time.monotonic() + AWAKE_SECONDS
         follower.follow(0 if action is not None else AWAKE_SECONDS)

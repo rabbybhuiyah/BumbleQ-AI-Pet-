@@ -36,9 +36,13 @@ class Brain:
                     {"role": "user", "content": f"{eyes}\n{note}{heard}"}]
         answer = self._post({"model": MODEL, "messages": messages, "max_tokens": 300,
                              "thinking": {"type": "disabled"}})["choices"][0]["message"]["content"].strip()
+        self.remember(heard, answer)
+        return answer
+
+    def remember(self, heard: str, answer: str) -> None:
+        """Keeps an exchange in the short memory (also for replies fixed in advance)."""
         self._history += [{"role": "user", "content": heard}, {"role": "assistant", "content": answer}]
         del self._history[:-MEMORY]
-        return answer
 
 
 def _post(api_key: str, body: dict) -> dict:
