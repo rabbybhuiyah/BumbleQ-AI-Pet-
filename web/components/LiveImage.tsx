@@ -5,7 +5,7 @@ const RETRY_MS = 3000;
 
 /** Shows the camera's newest frame, asking for the next one as soon as each arrives.
  *  Renders nothing while the edge agent on this computer cannot be reached. */
-export function LiveImage({ url, alt, onStatus }: { url: string; alt: string; onStatus: (ok: boolean) => void }) {
+export function LiveImage({ url, alt, onStatus, everyMs = 0 }: { url: string; alt: string; onStatus: (ok: boolean) => void; everyMs?: number }) {
   const [src, setSrc] = useState<string | null>(null);
 
   useEffect(() => {
@@ -19,7 +19,7 @@ export function LiveImage({ url, alt, onStatus }: { url: string; alt: string; on
         if (stopped) return;
         setSrc(img.src);
         onStatus(true);
-        next();
+        if (everyMs) timer = setTimeout(next, everyMs); else next();
       };
       img.onerror = () => {
         if (stopped) return;
@@ -31,7 +31,7 @@ export function LiveImage({ url, alt, onStatus }: { url: string; alt: string; on
     };
     next();
     return () => { stopped = true; clearTimeout(timer); };
-  }, [url, onStatus]);
+  }, [url, onStatus, everyMs]);
 
   // eslint-disable-next-line @next/next/no-img-element -- live frames from the local agent
   return src ? <img src={src} alt={alt} draggable={false} /> : null;

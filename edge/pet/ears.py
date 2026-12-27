@@ -9,7 +9,7 @@ import sysconfig
 import threading
 import time
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import numpy as np
@@ -133,7 +133,8 @@ class Taps:
 
 
 class Ears:
-    def __init__(self, source: str) -> None:
+    def __init__(self, source: str, private: Callable[[], bool] = lambda: False) -> None:
+        self._private = private  # privacy mode: the microphone stays closed
         self._source = source
         self._blocks: queue.Queue[np.ndarray | None] = queue.Queue()  # None where it was deaf
         self._loud_since: float | None = None
@@ -191,11 +192,18 @@ class Ears:
         import av
 
         while True:
+            if self._private():
+                self._loud_since = None
+                time.sleep(1)
+                continue
             try:
                 with av.open(self._source, timeout=10, options={
                         "rtsp_transport": "tcp", "allowed_media_types": "audio", "fflags": "nobuffer"}) as stream:
                     to_mono = av.AudioResampler(format="flt", layout="mono", rate=RATE)
                     for frame in stream.decode(audio=0):
+                        if self._private():
+                            self._blocks.put(None)  # forget a sentence it was in the middle of
+                            break
                         for f in to_mono.resample(frame):
                             self._heard(f.to_ndarray().ravel())
             except (av.error.FFmpegError, OSError) as exc:

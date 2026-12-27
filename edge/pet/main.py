@@ -27,6 +27,7 @@ from .brain import Brain
 from .camera import Head, Speaker
 from .ears import TAP, Ears, Transcriber, called, echo, only_name, wants_quiet
 from .follow import Follower, Presence, look, step
+from .shared import Shared
 from .mood import SLEEPY, Mood
 from .shake import Shake
 from .sight import Novelty, where
@@ -81,7 +82,9 @@ SORRY = {"en": "Oops, my brain got a little fuzzy. Can you say that again?",
 class Pet:
     """Everything Bumble Q does with what it hears, sees and feels."""
 
-    def __init__(self, *, head, speaker, brain, ears, transcriber, follower, shake, see, live, faces=None) -> None:
+    def __init__(self, *, head, speaker, brain, ears, transcriber, follower, shake, see, live, faces=None,
+                 may_move=lambda: True, tracking=lambda: "talking") -> None:
+        self.may_move, self.tracking = may_move, tracking  # what the panel allows
         self.head, self.speaker, self.brain, self.ears = head, speaker, brain, ears
         self.transcriber, self.follower, self.shake, self.see, self.live = transcriber, follower, shake, see, live
         now = time.monotonic()
@@ -192,7 +195,10 @@ class Pet:
         elif people and mood.name != SLEEPY and self.live.now.chatty and self.unanswered < UNANSWERED \
                 and now >= self.chat_at and now - self.voices_at >= POLITE_SECONDS:
             self._chat(seen)
-        elif self.live.now.idle_motion and not self.follower.following() and self.idle.due(now, mood.name):
+        elif people and self.tracking() == "always":
+            self.follower.follow(4)
+        elif self.live.now.idle_motion and self.may_move() and not self.follower.following() \
+                and self.idle.due(now, mood.name):
             self.idle.busy(now)
             if step(people) is not None:  # someone is there, but not in the middle: look at them
                 self.follower.follow(4)
@@ -440,26 +446,29 @@ def main() -> int:
     if camera is None:
         p.error("the dashboard has no camera with an RTSP address")
 
-    head = Head(camera.source)
+    head, shared = Head(camera.source), Shared()
     see = lambda: look(args.live, camera.id)
     log.info("waking up...")
     transcriber = Transcriber(args.device)
-    shake = Shake(args.live, camera.id, head.still)  # tells a real touch from a clap or a voice
+    shake = Shake(args.live, camera.id, lambda: head.still() and not shared.disturbed(camera.id))  # tells a real touch from a clap or a voice
     known = faces.Faces(shake.photo, faces.Eyes() if faces.ready() else None)
     if known.works:
         known.watch()
     else:
         log.info("it cannot recognise faces: run `python -m pet.faces` once")
     pet = Pet(head=head, speaker=Speaker(camera.source), brain=Brain(keys["DEEPSEEK_API_KEY"]),
-              ears=Ears(camera.source), transcriber=transcriber,
-              follower=Follower(head, see, shake.picture),
+              ears=Ears(camera.source, lambda: shared.private(camera.id)), transcriber=transcriber,
+              follower=Follower(head, see, shake.picture,
+                                lambda: shared.may_move(camera.id) and shared.tracking(camera.id) != "off"),
+              may_move=lambda: shared.may_move(camera.id), tracking=lambda: shared.tracking(camera.id),
               shake=shake, see=see, live=settings.Live(), faces=known)
     # The fixed lines for a tap and for waking up are synthesised once, in the background, so they
     # can be said the very moment they are needed instead of waiting for the voice service.
     threading.Thread(target=voice.preload, args=(OUCH + WOKEN + NOTICE["bn"] + NOTICE["en"],), daemon=True).start()
     if args.status_port:
         status.serve(pet.state, args.status_port)
-    head.wiggle()
+    if shared.may_move(camera.id):
+        head.wiggle()
     log.info('awake: say "Bumble Q" to talk')
     pet.run()
     return 0

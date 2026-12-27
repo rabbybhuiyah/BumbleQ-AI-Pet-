@@ -19,6 +19,8 @@ from xml.sax.saxutils import escape
 
 import numpy as np
 
+from .shared import speaker_turn
+
 log = logging.getLogger("body")
 SPEAKER_RATE = 8000
 PACKET = 160  # samples: 20 ms
@@ -54,7 +56,7 @@ class Speaker:
 
     def play(self, pieces: Iterable[np.ndarray], stop: threading.Event | None = None) -> None:
         """Plays each piece as soon as it is ready, over one connection."""
-        with socket.create_connection(self._addr, 5) as sock:
+        with speaker_turn(), socket.create_connection(self._addr, 5) as sock:
             sock.settimeout(5)
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)  # tiny RTP packets must not wait for ACKs
             rtsp = _Rtsp(sock, self._user, self._password)
@@ -186,9 +188,7 @@ class Head:
     """Turns the camera. It ignores ONVIF's relative moves, so turns are timed."""
 
     def __init__(self, source: str, profile: str = "Profile000") -> None:
-        u = urlsplit(source)
-        self._url = f"http://{u.hostname}/onvif/ptz_service"
-        self._user, self._password, self._profile = unquote(u.username or ""), unquote(u.password or ""), profile
+        self._source, self._profile = source, profile
         self._turning = threading.Lock()  # one movement at a time
         self._moved_at = float("-inf")
         self.panned = 0.0  # speed times seconds, all turns together; roughly which way it looks
@@ -221,19 +221,26 @@ class Head:
             log.warning("could not turn the head: %s", type(exc).__name__)
 
     def _call(self, action: str, body: str) -> str:
-        nonce = os.urandom(16)
-        created = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        digest = base64.b64encode(hashlib.sha1(nonce + created.encode() + self._password.encode()).digest()).decode()
-        xml = (
-            '<?xml version="1.0"?><s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Header>'
-            f'<Security s:mustUnderstand="1" xmlns="{_WSSE}wssecurity-secext-1.0.xsd"><UsernameToken>'
-            f'<Username>{escape(self._user)}</Username>'
-            f'<Password Type="{_WSSE}username-token-profile-1.0#PasswordDigest">{digest}</Password>'
-            f'<Nonce>{base64.b64encode(nonce).decode()}</Nonce>'
-            f'<Created xmlns="{_WSSE}wssecurity-utility-1.0.xsd">{created}</Created>'
-            f'</UsernameToken></Security></s:Header><s:Body><{action} xmlns="http://www.onvif.org/ver20/ptz/wsdl">'
-            f'<ProfileToken>{self._profile}</ProfileToken>{body}</{action}></s:Body></s:Envelope>'
-        )
-        request = urllib.request.Request(self._url, xml.encode(), {"Content-Type": "application/soap+xml"})
-        with urllib.request.urlopen(request, timeout=6) as reply:
-            return reply.read().decode()
+        return onvif(self._source, "/onvif/ptz_service", action, "http://www.onvif.org/ver20/ptz/wsdl",
+                     f"<ProfileToken>{self._profile}</ProfileToken>{body}")
+
+
+def onvif(source: str, path: str, action: str, namespace: str, body: str = "", timeout: float = 6) -> str:
+    """One signed ONVIF request to the camera at this RTSP address."""
+    u = urlsplit(source)
+    user, password = unquote(u.username or ""), unquote(u.password or "")
+    nonce = os.urandom(16)
+    created = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    digest = base64.b64encode(hashlib.sha1(nonce + created.encode() + password.encode()).digest()).decode()
+    xml = (
+        '<?xml version="1.0"?><s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Header>'
+        f'<Security s:mustUnderstand="1" xmlns="{_WSSE}wssecurity-secext-1.0.xsd"><UsernameToken>'
+        f'<Username>{escape(user)}</Username>'
+        f'<Password Type="{_WSSE}username-token-profile-1.0#PasswordDigest">{digest}</Password>'
+        f'<Nonce>{base64.b64encode(nonce).decode()}</Nonce>'
+        f'<Created xmlns="{_WSSE}wssecurity-utility-1.0.xsd">{created}</Created>'
+        f'</UsernameToken></Security></s:Header><s:Body><{action} xmlns="{namespace}">{body}</{action}></s:Body></s:Envelope>'
+    )
+    request = urllib.request.Request(f"http://{u.hostname}{path}", xml.encode(), {"Content-Type": "application/soap+xml"})
+    with urllib.request.urlopen(request, timeout=timeout) as reply:
+        return reply.read().decode()

@@ -14,15 +14,18 @@ import logging
 import os
 import threading
 import time
+from functools import partial
 from pathlib import Path
 
 from . import liveview
 from .buffer import Outbox
+from .control import CameraControl, Guard
 from .contract import CameraConfig, EdgeConfig, MetricsBatch
 from .detector import YoloxDetector
 from .pipeline import run_camera
-from .sources import file_frames, is_live, live_frames, video_duration
+from .sources import file_frames, is_live, live_frames, unless_private, video_duration
 from .uplink import Uplink
+from pet.shared import Shared
 
 log = logging.getLogger("agent")
 DEFAULT_MODEL = Path(__file__).resolve().parent.parent / "models" / "yolox_s.onnx"
@@ -83,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
             log.warning("camera %s has no source, skipping", camera.name)
             return
         if is_live(source):
-            frames = live_frames(source, args.fps)
+            frames = unless_private(lambda: live_frames(source, args.fps), lambda: shared.private(camera.id))
         else:
             start = time.time() - video_duration(source) if args.end_now else time.time()
             frames = file_frames(source, args.fps, start)
@@ -93,10 +96,13 @@ def main(argv: list[str] | None = None) -> int:
             handle(batch)
         log.info("camera %s finished", camera.name)
 
-    live = {c.id: liveview.LiveCamera(s) for c in config.cameras if (s := overrides.get(c.id, c.source)) and is_live(s)}
+    shared = Shared()
+    sources = {c.id: s for c in config.cameras if (s := overrides.get(c.id, c.source)) and is_live(s)}
+    live = {i: liveview.LiveCamera(s, partial(shared.private, i)) for i, s in sources.items()}
+    controls = {i: CameraControl(i, s, shared, live[i].seen) for i, s in sources.items()}
     if args.live_port and live:
         try:
-            liveview.serve(live, args.live_port)
+            liveview.serve(live, args.live_port, controls, Guard(args.api) if args.api else None)
             log.info("live view on http://localhost:%d", args.live_port)
         except OSError as exc:
             log.warning("no live view, port %d is unavailable: %s", args.live_port, exc)

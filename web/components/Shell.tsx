@@ -34,6 +34,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         {base && (
           <nav className="nav">
             {link(base, "My day")}
+            {link(`${base}/live`, "Live view")}
             <div className="label">My eyes</div>
             {cameras.data?.map((c) => link(`${base}/cameras/${c.id}`, c.name))}
             {cameras.data?.length === 0 && <span className="small muted" style={{ padding: "4px 10px" }}>No eyes yet</span>}

@@ -68,9 +68,11 @@ class Presence:
 
 class Follower:
     def __init__(self, head: Head, see: Callable[[], dict],
-                 picture: Callable[[], np.ndarray | None] | None = None) -> None:
+                 picture: Callable[[], np.ndarray | None] | None = None,
+                 may_move: Callable[[], bool] = lambda: True) -> None:
         self._head, self._see, self._picture = head, see, picture
         self._until, self._stuck_until = 0.0, 0.0
+        self._may_move = may_move
         self._turning = threading.Lock()
         threading.Thread(target=self._run, daemon=True).start()
 
@@ -94,7 +96,8 @@ class Follower:
                 time.sleep(0.3)
                 continue
             with self._turning:
-                if time.monotonic() >= self._until:  # halted while waiting to turn
+                if time.monotonic() >= self._until or not self._may_move():  # halted, or the panel says no
+                    time.sleep(0.3)
                     continue
                 before = self._picture() if self._picture is not None else None
                 try:

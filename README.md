@@ -123,6 +123,13 @@ python -m pet.main
 **Starting everything (Windows).** `start-bumble-q.ps1` starts Docker, the dashboard, the agent and the
 pet, and leaves alone what runs already. Closing its window stops the agent and the pet it started.
 
+**Live view and camera controls.** *Live view* in the dashboard shows 1, 4 or 9 cameras at once. Pick one to
+steer it, follow people, talk and listen, sound a siren (played through the camera's speaker), choose night
+vision or switch on privacy mode; it offers only what the camera says it can do. Privacy mode closes picture and
+sound for the dashboard, the counting and the pet, turns the lens down, and stays on after a restart. The controls
+run in the edge agent and answer only a dashboard page on the same computer, for someone signed in who may
+control that camera. The pet and the dashboard take turns at the speaker, because two connections jam it.
+
 **Talking with it.** It starts to speak while the rest of its answer is still being thought,
 waits if you go on talking, and listens for 30 seconds after each answer without needing
 its name. It cannot hear you interrupt: the camera turns its microphone off while its

@@ -44,8 +44,9 @@ export default function LoginPage() {
           </div>
         )}
         <div className="field">
-          <label htmlFor="email">Email</label>
-          <input id="email" type="email" required autoComplete="email" value={form.email} onChange={set("email")} />
+          <label htmlFor="email">{mode === "login" ? "Username or email" : "Email"}</label>
+          <input id="email" type={mode === "login" ? "text" : "email"} required autoCapitalize="none"
+            autoComplete={mode === "login" ? "username" : "email"} value={form.email} onChange={set("email")} />
         </div>
         <div className="field">
           <label htmlFor="password">Password</label>
