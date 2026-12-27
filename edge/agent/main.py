@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import threading
 import time
 from pathlib import Path
@@ -42,7 +43,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Bumble Q’s eyes: the edge vision agent")
     p.add_argument("--config", help="local EdgeConfig JSON (instead of fetching from the API)")
     p.add_argument("--api", help="cloud API base URL")
-    p.add_argument("--token", help="device token")
+    p.add_argument("--token", default=os.environ.get("RV_DEVICE_TOKEN"), help="device token (or RV_DEVICE_TOKEN)")
     p.add_argument("--video", action="append", default=[], metavar="CAMERA_ID=PATH",
                    help="use a recorded file as that camera's source (repeatable)")
     p.add_argument("--end-now", action="store_true",

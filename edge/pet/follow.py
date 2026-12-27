@@ -8,7 +8,10 @@ import time
 import urllib.request
 from collections.abc import Callable
 
+import numpy as np
+
 from .camera import Head
+from .shake import changed
 
 log = logging.getLogger("follow")
 SPEED = 0.5
@@ -16,6 +19,8 @@ WIDTHS_PER_SECOND = 0.65  # how far the picture moves at SPEED, measured on an I
 HEIGHTS_PER_SECOND = 0.22
 CLOSE_ENOUGH = 0.12
 SETTLE_SECONDS = 1.5  # until the video and its boxes show the new direction
+STUCK = 0.06  # a turn that changes less of the picture than this moved nothing: the head is at its end
+STUCK_SECONDS = 12.0  # leave the head be this long after pushing it against the end of its travel
 
 
 def look(live_url: str, camera_id: str) -> dict:
@@ -62,13 +67,18 @@ class Presence:
 
 
 class Follower:
-    def __init__(self, head: Head, see: Callable[[], dict]) -> None:
-        self._head, self._see, self._until = head, see, 0.0
+    def __init__(self, head: Head, see: Callable[[], dict],
+                 picture: Callable[[], np.ndarray | None] | None = None) -> None:
+        self._head, self._see, self._picture = head, see, picture
+        self._until, self._stuck_until = 0.0, 0.0
         self._turning = threading.Lock()
         threading.Thread(target=self._run, daemon=True).start()
 
     def follow(self, seconds: float) -> None:
         self._until = time.monotonic() + seconds
+
+    def following(self) -> bool:
+        return time.monotonic() < self._until
 
     def halt(self) -> None:
         """Stops following and waits for any turn already in flight to finish."""
@@ -78,15 +88,24 @@ class Follower:
 
     def _run(self) -> None:
         while True:
-            turn = step(self._see().get("people", [])) if time.monotonic() < self._until else None
+            now = time.monotonic()
+            turn = step(self._see().get("people", [])) if now < self._until and now >= self._stuck_until else None
             if turn is None:
                 time.sleep(0.3)
                 continue
             with self._turning:
                 if time.monotonic() >= self._until:  # halted while waiting to turn
                     continue
+                before = self._picture() if self._picture is not None else None
                 try:
                     self._head.turn(*turn)
                 except (OSError, RuntimeError) as exc:
                     log.warning("could not turn the head: %s", type(exc).__name__)
             time.sleep(SETTLE_SECONDS)
+            if before is not None and self._picture is not None:
+                after = self._picture()
+                if after is not None and changed(before, after) < STUCK:
+                    # The view did not change: the head is already as far as it goes this way (the
+                    # person sits beyond its reach). Pushing again would only grind against the end.
+                    self._stuck_until = time.monotonic() + STUCK_SECONDS
+                    log.info("the head is at the end of its travel that way; leaving it be for %ds", int(STUCK_SECONDS))

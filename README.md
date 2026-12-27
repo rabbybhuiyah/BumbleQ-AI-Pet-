@@ -120,8 +120,51 @@ python -m pet.config
 python -m pet.main
 ```
 
-Speech is recognised locally. After the wake word, what was said and the names of
-the objects in view go to DeepSeek, and the replies go to Microsoft Edge's online
+**Starting everything (Windows).** `start-bumble-q.ps1` starts Docker, the dashboard, the agent and the
+pet, and leaves alone what runs already. Closing its window stops the agent and the pet it started.
+
+**Talking with it.** It starts to speak while the rest of its answer is still being thought,
+waits if you go on talking, and listens for 30 seconds after each answer without needing
+its name. It cannot hear you interrupt: the camera turns its microphone off while its
+speaker plays.
+
+**Memory.** What you teach it (names, likes, birthdays, what things are) is kept in
+`edge/pet-memory.json`, so it still knows it after a restart. Tell it to forget something, correct
+it by saying what is right, or edit the file; changes count at once. The file is not in git. It
+goes to DeepSeek with every chat, so do not teach it secrets. It asks questions, too, like a small child.
+
+**Faces.** Run `python -m pet.faces` once (two free models, 39 MB). Then say "this is Mitu, remember her
+face" with only that person in front of it; it says how it went, greets them by name from then on, and
+forgets with "forget Mitu's face". Recognition runs on this computer: no picture is saved or sent.
+`edge/pet-faces.json` holds numbers for each face, and is not in git. The names of people it recognises do go to
+DeepSeek with a chat. It can be wrong, and a photo can fool it, so never use it as a lock. Ask people before it learns them.
+
+**Moods.** Touch and conversation make it happy; an arrival, a new thing in view or
+movement after a nap makes it alert, then curious; five minutes with nothing happening
+makes it sleepy. The mood changes its voice, its words and how often it moves by itself.
+
+**Habits** live in `edge/pet.json` (optional, applied within seconds, no restart):
+
+```json
+{"idle_motion": true, "chatty": true, "chat_every": 75, "sounds": true, "sleepy_after": 300, "happy_for": 90, "tap_shift": 0.2}
+```
+
+When it sees someone and nobody has spoken for a while, it says something by itself
+(`chatty`, about every `chat_every` seconds); after three remarks without an answer it
+waits until someone talks to it, touches it or arrives.
+
+`tap_shift` is how far a tap must move the picture, in 480ths of its width. The log
+says how far each knock moved it; set the value just under what your taps reach.
+
+**For a settings panel:** `http://127.0.0.1:8091/state.json` (`--status-port`) gives the
+mood, a matching light colour and the settings in use, to this computer only.
+
+Not possible or not built: the camera offers no way to control its own LED and has no
+touch sensor (hence the knock-and-shake check).
+
+Speech is recognised locally. When it starts a chat itself, what it remembers, its mood, the names of the
+objects in view and where the person is go to DeepSeek. After the wake word, what was said, what it remembers, its mood, the names of
+the objects in view and roughly where the nearest person is go to DeepSeek, and the replies go to Microsoft Edge's online
 voice service. Turning the head moves the picture, so zones on that camera stop matching.
 
 ## Tests
