@@ -10,3 +10,5 @@ edge/samples/*.avi
 *.sqlite-*
 .env
 .pytest_cache/
+edge/*.log
+edge/*.err

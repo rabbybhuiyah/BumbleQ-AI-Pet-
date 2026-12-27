@@ -40,7 +40,7 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
   }
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new ApiError(res.status, detail(body, `Request failed (${res.status})`));
+    throw new ApiError(res.status, detail(body, `Oops, my brain got a little fuzzy. Please try again. (Error ${res.status})`));
   }
   return res.status === 204 ? (undefined as T) : res.json();
 }

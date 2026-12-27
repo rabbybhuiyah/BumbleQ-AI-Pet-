@@ -46,13 +46,13 @@ await page.waitForTimeout(800);
 await shot(page, "camera");
 
 const before = await page.locator(".zonelist li").count();
-await page.click('button:has-text("Area")');
+await page.click('button:has-text("Hangout")');
 const box = await page.locator(".stage").boundingBox();
 for (const [x, y] of [[0.75, 0.1], [0.95, 0.1], [0.95, 0.35], [0.75, 0.35]]) {
   await page.mouse.click(box.x + box.width * x, box.y + box.height * y);
 }
 await page.fill("#zone-name", "E2E aisle");
-await page.click('button:has-text("Save zone")');
+await page.click('button:has-text("Save spot")');
 await page.waitForSelector('.zonelist li:has-text("E2E aisle")');
 check((await page.locator(".zonelist li").count()) === before + 1, "a zone drawn on the image is saved");
 await shot(page, "camera-new-zone");
@@ -61,9 +61,9 @@ await page.click('.zonelist li:has-text("E2E aisle") button:has-text("Delete")')
 await page.waitForSelector('.zonelist li:has-text("E2E aisle")', { state: "detached" });
 check(true, "the zone can be deleted again");
 
-await page.click('.nav a:has-text("Store settings")');
-await page.fill('input[aria-label="Device name"]', "E2E box");
-await page.click('button:has-text("Add device")');
+await page.click('.nav a:has-text("Home settings")');
+await page.fill('input[aria-label="Computer name"]', "E2E box");
+await page.click('button:has-text("Add computer")');
 await page.waitForSelector("code.token");
 check((await page.textContent("code.token")).startsWith("rvd_"), "creating a device shows its token once");
 await shot(page, "settings");
@@ -72,7 +72,7 @@ await page.click('tr:has-text("E2E box") button:has-text("Remove")');
 await page.waitForSelector('tr:has-text("E2E box")', { state: "detached" });
 
 await page.setViewportSize({ width: 390, height: 844 });
-await page.click('.nav a:has-text("Overview")');
+await page.click('.nav a:has-text("My day")');
 await page.waitForSelector(".chart svg path");
 const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
 check(!overflow, "overview fits a phone screen without sideways scrolling");

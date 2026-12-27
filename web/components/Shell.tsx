@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
+import { Mascot } from "./Mascot";
 import { api, type Camera, type Me, type Store } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 
@@ -20,10 +21,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="shell">
       <aside className="side">
-        <div className="brand"><i />Retail Vision</div>
+        <div className="brand"><Mascot size={34} />Bumble Q’s Brain</div>
         {stores.data && stores.data.length > 0 && (
           <select
-            aria-label="Store"
+            aria-label="Home"
             value={storeId ?? ""}
             onChange={(e) => router.push(`/stores/${e.target.value}`)}
           >
@@ -32,12 +33,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
         )}
         {base && (
           <nav className="nav">
-            {link(base, "Overview")}
-            <div className="label">Cameras</div>
+            {link(base, "My day")}
+            <div className="label">My eyes</div>
             {cameras.data?.map((c) => link(`${base}/cameras/${c.id}`, c.name))}
-            {cameras.data?.length === 0 && <span className="small muted" style={{ padding: "4px 10px" }}>None yet</span>}
-            <div className="label">Manage</div>
-            {link(`${base}/settings`, "Store settings")}
+            {cameras.data?.length === 0 && <span className="small muted" style={{ padding: "4px 10px" }}>No eyes yet</span>}
+            <div className="label">Take care of me</div>
+            {link(`${base}/settings`, "Home settings")}
           </nav>
         )}
         <div className="foot small muted">

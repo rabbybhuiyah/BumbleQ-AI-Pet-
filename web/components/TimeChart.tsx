@@ -35,7 +35,7 @@ export function TimeChart({
   const pts = (series?.points ?? []).filter((p) => p.value !== null) as { t: string; value: number }[];
   if (!series || pts.length === 0) {
     // keep the measured wrapper mounted so the width is known before data arrives
-    return <div className="chart" ref={wrap}><div className="empty">{series ? "No data in this period" : "Loading…"}</div></div>;
+    return <div className="chart" ref={wrap}><div className="empty">{series ? "Nothing in my diary for this time" : "Let me think…"}</div></div>;
   }
 
   const step = STEP_MS[series.granularity];
@@ -122,7 +122,7 @@ export function SeriesTable({ series, timeZone, unit, format }: {
   if (!series || series.points.length === 0) return null;
   return (
     <details className="small" style={{ marginTop: 8 }}>
-      <summary className="muted" style={{ cursor: "pointer" }}>Show as table</summary>
+      <summary className="muted" style={{ cursor: "pointer" }}>Show me the numbers</summary>
       <div style={{ maxHeight: 220, overflow: "auto", marginTop: 6 }}>
         <table>
           <thead><tr><th>Time</th><th style={{ textAlign: "right" }}>{unit}</th></tr></thead>

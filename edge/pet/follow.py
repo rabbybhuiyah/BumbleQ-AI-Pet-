@@ -64,10 +64,17 @@ class Presence:
 class Follower:
     def __init__(self, head: Head, see: Callable[[], dict]) -> None:
         self._head, self._see, self._until = head, see, 0.0
+        self._turning = threading.Lock()
         threading.Thread(target=self._run, daemon=True).start()
 
     def follow(self, seconds: float) -> None:
         self._until = time.monotonic() + seconds
+
+    def halt(self) -> None:
+        """Stops following and waits for any turn already in flight to finish."""
+        self._until = 0.0
+        with self._turning:
+            pass
 
     def _run(self) -> None:
         while True:
@@ -75,8 +82,11 @@ class Follower:
             if turn is None:
                 time.sleep(0.3)
                 continue
-            try:
-                self._head.turn(*turn)
-            except (OSError, RuntimeError) as exc:
-                log.warning("could not turn the head: %s", type(exc).__name__)
+            with self._turning:
+                if time.monotonic() >= self._until:  # halted while waiting to turn
+                    continue
+                try:
+                    self._head.turn(*turn)
+                except (OSError, RuntimeError) as exc:
+                    log.warning("could not turn the head: %s", type(exc).__name__)
             time.sleep(SETTLE_SECONDS)

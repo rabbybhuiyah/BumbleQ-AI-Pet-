@@ -1,13 +1,19 @@
-# Retail Vision
+# Bumble Q's Brain
 
-Store analytics from existing CCTV cameras: footfall, zone occupancy and dwell,
-queue length and wait, and heatmaps. An edge agent in the store analyses video
-locally and sends only counts to the cloud; video never leaves the premises.
+Bumble Q is a talking robot pet made from an ordinary pan-tilt security camera.
+Say "Bumble Q" and it answers in Bangla or English, turns its head to follow you,
+tells you what it sees, and complains when you tap it on the head.
+
+This repository is its brain: the pet itself, the eyes that recognise people and
+things, and a dashboard that shows what it sees. Video is analysed on your own
+computer. The dashboard gets counts and one still picture per camera; see
+[Bumble Q, the robot pet](#bumble-q-the-robot-pet) for what a conversation sends out.
 
 ```
-edge/   Python agent: RTSP or file → person detection → tracking → per-minute metrics
-api/    FastAPI + PostgreSQL: accounts, stores, cameras, zones, devices, ingestion, queries
-web/    Next.js dashboard: overview, zone editor with heatmap, store settings
+edge/pet     The pet: wake word, hearing, talking, head movement
+edge/agent   Its eyes: camera → people and objects → live view and per-minute counts
+api/         Its memory of the day: FastAPI + PostgreSQL
+web/         The dashboard: my day, live view with watch spots, home settings
 ```
 
 ## Run it
@@ -95,9 +101,11 @@ people are not blurred in it. A local webcam can only be opened once, so
 
 `edge/pet` turns an ONVIF pan-tilt camera with a speaker into a talking pet. Say
 "Bumble Q" to talk to it; it looks at you while you talk and introduces itself
-when someone arrives. A tap on its head gets a playful complaint (it listens for a
-short knock, so a clap can do the same), and "stop" or "চুপ করো" sends it back to
-waiting for its wake word. The first start downloads about 3.2 GB of speech models.
+when someone arrives. A tap on its head gets a playful complaint: it listens for a
+short knock and checks that its own picture shook at the same moment (the agent's
+live view on this computer), so a clap or a sharp word does not count, and "stop"
+or "চুপ করো" sends it back to waiting for its wake word. The first start downloads
+about 3.2 GB of speech models.
 Run from `edge/`, with the agent above running:
 
 ```bash

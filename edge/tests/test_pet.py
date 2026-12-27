@@ -122,6 +122,69 @@ def test_feels_a_tap_but_not_speech_or_noise():
     assert taps([0.05] * 6 + [0.5] + [0.05] * 6) == 0  # a noisy room
 
 
+def test_a_tap_must_also_shake_the_picture():
+    import time
+    from pet import shake
+    rng = np.random.default_rng(0)
+    room = rng.uniform(0, 255, (shake.SIZE[1], shake.SIZE[0])).astype(np.float32)
+    assert shake.changed(room, room) == 0
+    assert shake.changed(room, room + 8) == 0  # sensor noise is not a shake
+    assert shake.changed(room, np.roll(room, 3, axis=1)) >= shake.SHAKE  # the picture jolted
+
+    s = shake.Shake("http://127.0.0.1:1", "cam-1", watch=False)
+    assert not s.felt()
+    s.saw(time.monotonic() - shake.WINDOW - 1)
+    assert not s.felt()  # a shake from a while ago is forgotten
+    s.saw(time.monotonic())
+    assert s.felt()
+
+
+def test_understands_turn_commands():
+    from pet import commands
+    c = commands.command
+    assert c("Turn your head left") == "left"
+    assert c("Bumble Q, look right please") == "right"
+    assert c("look up at the sky") == "up"
+    assert c("look down at the floor") == "down"
+    assert c("turn around and look behind you") == "around"
+    assert c("Turn your head") == "around"
+    assert c("মাথা ঘোরাও") == "around"
+    assert c("nod your head") == "nod"
+    assert c("shake your head") == "shake"
+    assert c("Look at me!") == "me"
+    assert c("বাঁ দিকে তাকাও") == "left"
+    assert c("ডানে তাকাও") == "right"
+    assert c("উপরে তাকাও") == "up"
+    assert c("নিচে তাকাও") == "down"
+    assert c("আমার দিকে তাকাও") == "me"
+    assert c("পেছনে তাকাও") == "around"
+    assert c("What can you see?") is None
+    assert c("Turn on the lights") is None
+    assert c("I left my key on the table") is None
+    assert c("তোমার নাম কি?") is None
+
+
+def test_really_turns_the_head_when_asked():
+    from pet import commands
+
+    class Head:
+        calls: list = []
+
+        def turn(self, pan, tilt=0.0, seconds=0.3):
+            self.calls.append((pan, tilt, seconds))
+
+    head = Head()
+    assert "left" in commands.perform("left", head, [])
+    assert head.calls and head.calls[0][0] < 0 and head.calls[0][2] > 0  # panned left for a while
+    head.calls.clear()
+    assert "cannot see anyone" in commands.perform("me", head, []) and not head.calls
+    assert "look at the person" in commands.perform("me", head, [[0.8, 0.2, 1.0, 1.0]])
+    assert head.calls and head.calls[0][0] > 0  # turned right, towards the person on that side
+    head.calls.clear()
+    commands.perform("nod", head, [])
+    assert len(head.calls) == 2 and sum(c[1] for c in head.calls) == 0  # down then back up
+
+
 def test_speaker_ends_with_silence_so_the_last_word_is_heard(monkeypatch):
     from pet import camera
 

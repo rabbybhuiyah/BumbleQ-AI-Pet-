@@ -16,11 +16,12 @@ import urllib.error
 
 from agent.uplink import Uplink
 
-from . import config, voice
+from . import commands, config, voice
 from .brain import Brain
 from .camera import Head, Speaker
 from .ears import TAP, Ears, Transcriber, called, echo, wants_quiet
 from .follow import Follower, Presence, look
+from .shake import Shake
 
 log = logging.getLogger("pet")
 AWAKE_SECONDS = 15.0  # after a reply, how long it keeps listening without its name
@@ -53,6 +54,7 @@ def main() -> int:
     head, speaker, brain = Head(camera.source), Speaker(camera.source), Brain(keys["DEEPSEEK_API_KEY"])
     see = lambda: look(args.live, camera.id)
     follower = Follower(head, see)
+    shake = Shake(args.live, camera.id)  # tells a real touch from a clap or a voice
     log.info("waking up...")
     transcriber = Transcriber(args.device)
     ears = Ears(camera.source)
@@ -83,14 +85,19 @@ def main() -> int:
                 say(INTRO)
             continue
         if phrase is TAP:
-            if not asleep:
+            if not asleep and shake.felt():
                 say(random.choice([line for line in OUCH if line != last_said]))
+            elif not asleep:
+                log.info("a knock, but the picture did not move: ignored")
             continue
         text = transcriber.text(phrase)
-        if not text or (time.monotonic() > awake_until and not called(text)):
+        if not text:
             continue
         if echo(text, last_said):
             log.info("(heard itself)")
+            continue
+        if time.monotonic() > awake_until and not called(text):
+            log.info("(not for me: %s)", text)  # what it heard when nobody called it
             continue
         log.info("You: %s", text)
         if wants_quiet(text):  # it wakes again at "Bumble Q"
@@ -99,9 +106,21 @@ def main() -> int:
             follower.follow(0)
             continue
         asleep = False
-        follower.follow(120)  # while thinking and speaking; shortened below
+        action = commands.command(text)  # a head turn it was asked for, if any
+        if action is None:
+            follower.follow(120)  # while thinking and speaking; shortened below
+        else:
+            follower.halt()  # it must stand still, or the follow would undo the asked turn
+        did = ""
+        if action is not None:
+            try:
+                did = commands.perform(action, head, see()["people"])
+            except (OSError, RuntimeError) as exc:
+                log.warning("could not turn the head: %s", type(exc).__name__)
+                did = "You tried to turn your head, but it did not move."
+            log.info("moved: %s", did)
         try:
-            answer = brain.reply(text, see()["objects"])
+            answer = brain.reply(text, see()["objects"], did)
         except (urllib.error.URLError, OSError, KeyError, ValueError) as exc:
             code = getattr(exc, "code", None)
             log.warning("DeepSeek did not answer: %s", {401: "the API key was refused", 402: "the account has no credit"}
@@ -109,7 +128,7 @@ def main() -> int:
             answer = SORRY
         say(answer)
         awake_until = time.monotonic() + AWAKE_SECONDS
-        follower.follow(AWAKE_SECONDS)
+        follower.follow(0 if action is not None else AWAKE_SECONDS)
     return 0
 
 

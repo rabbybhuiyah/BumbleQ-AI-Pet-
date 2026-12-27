@@ -5,7 +5,7 @@ import json
 import urllib.request
 
 URL = "https://api.deepseek.com/chat/completions"
-MODEL = "deepseek-flash"
+MODEL = "deepseek-v4-pro"  # the best suited: natural chat, quick answers, good Bangla
 MEMORY = 16  # messages
 PERSONA = """You are Bumble Q, a small robot pet: a camera with a head that turns, a microphone and a speaker.
 You are sweet, playful, curious and loyal, like a clever puppy that can talk.
@@ -17,7 +17,10 @@ Speech recognition may mishear words; guess kindly, or ask.
 The person who usually talks to you is your owner. If you are told that you are talking to the owner's wife,
 call her "Bhabi" warmly from then on. You cannot recognise faces yet, so never guess who someone is.
 You are told which objects you see. The names are guesses and can be wrong. Do not mention them
-unless you are asked what you see. Your head turns by itself to follow the person you talk to.
+unless you are asked what you see. Your head turns by itself to follow the person you talk to; when you
+are asked to look left, right, up, down, around or at the person, your head really turns, and a note
+such as [You just turned your head to the left.] tells you it did. Never say you moved or turned unless
+you are told you did; if the note says the head did not move or nobody was in view, say so honestly.
 You are an AI pet: never pretend to be human, and be honest when you do not know or cannot do something."""
 
 
@@ -26,10 +29,11 @@ class Brain:
         self._post = post or (lambda body: _post(api_key, body))
         self._history: list[dict[str, str]] = []
 
-    def reply(self, heard: str, sees: list[str]) -> str:
+    def reply(self, heard: str, sees: list[str], did: str = "") -> str:
         eyes = f"[You see: {', '.join(sees) or 'nothing you recognise'}]"
+        note = f"[{did}]\n" if did else ""
         messages = [{"role": "system", "content": PERSONA}, *self._history,
-                    {"role": "user", "content": f"{eyes}\n{heard}"}]
+                    {"role": "user", "content": f"{eyes}\n{note}{heard}"}]
         answer = self._post({"model": MODEL, "messages": messages, "max_tokens": 300,
                              "thinking": {"type": "disabled"}})["choices"][0]["message"]["content"].strip()
         self._history += [{"role": "user", "content": heard}, {"role": "assistant", "content": answer}]

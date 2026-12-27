@@ -58,7 +58,7 @@ def get_ctx(
 
 def require_writer(ctx: Ctx = Depends(get_ctx)) -> Ctx:
     if ctx.role not in WRITE_ROLES:
-        raise HTTPException(status_code=403, detail="Your role cannot change settings")
+        raise HTTPException(status_code=403, detail="You can look around, but only an owner or admin can change my settings")
     return ctx
 
 

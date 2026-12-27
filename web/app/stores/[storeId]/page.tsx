@@ -1,9 +1,11 @@
 "use client";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Shell } from "@/components/Shell";
+import { Mascot } from "@/components/Mascot";
 import { SeriesTable, TimeChart } from "@/components/TimeChart";
-import type { Series, Stat, Store, Summary } from "@/lib/api";
+import type { Camera, Device, Series, Stat, Store, Summary } from "@/lib/api";
 import { ago, count, duration } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
 
@@ -13,6 +15,7 @@ const RANGES = [
   { key: "30d", label: "30 days", hours: 24 * 30, granularity: "day" },
 ] as const;
 const REFRESH = 60_000;
+const AWAKE_MS = 5 * 60_000;
 
 function Tile({ label, stat, format, note, lowerIsBetter }: {
   label: string; stat: Stat | undefined; format: (v: number | null) => string; note: string; lowerIsBetter?: boolean;
@@ -43,6 +46,12 @@ export default function Overview() {
   const store = useApi<Store>(`/stores/${storeId}`);
   const summary = useApi<Summary>(`/stores/${storeId}/summary`, REFRESH);
 
+  const cameras = useApi<Camera[]>(`/stores/${storeId}/cameras`);
+  const devices = useApi<Device[]>(`/stores/${storeId}/devices`, REFRESH);
+  const awake = !!summary.data && !!devices.data?.some((d) =>
+    d.last_seen_at && new Date(summary.data!.as_of).getTime() - new Date(d.last_seen_at).getTime() < AWAKE_MS);
+  const eye = cameras.data?.find((c) => c.has_stream_url);
+
   // The window only moves when the range changes or the summary refreshes.
   const { from, to } = useMemo(() => {
     const to = new Date();
@@ -71,11 +80,23 @@ export default function Overview() {
 
   return (
     <Shell>
+      <div className="card hero">
+        <Mascot size={96} asleep={!awake} />
+        <div>
+          <h2>{awake ? "Buzz buzz! My eyes are open." : "Zzz… my eyes are closed."}</h2>
+          <p className="muted">
+            {awake
+              ? "Say “Bumble Q” and I’ll answer, in Bangla or English. Tap my head and see what happens."
+              : "Start my edge agent on the home computer to wake them up."}
+          </p>
+        </div>
+        {eye && <Link className="btn primary" href={`/stores/${storeId}/cameras/${eye.id}`}>See what I see</Link>}
+      </div>
       <div className="head">
         <div>
           <h1>{store.data?.name ?? " "}</h1>
           <p className="small muted">
-            {s ? (s.last_data_at ? `Last data ${ago(s.last_data_at)}` : "No data received yet") : " "} · times in {tz}
+            {s ? (s.last_data_at ? `Last diary entry ${ago(s.last_data_at)}` : "My diary is still empty") : " "} · times in {tz}
           </p>
         </div>
         <div className="seg" role="group" aria-label="Time range">
@@ -87,20 +108,20 @@ export default function Overview() {
 
       {summary.error && <p className="err">{summary.error}</p>}
       <div className="grid tiles" style={{ marginBottom: 14 }}>
-        <Tile label="Visitors today" stat={s?.visitors_today} format={(v) => count(v)} note="vs. this time yesterday" />
-        <Tile label="In zones now" stat={s?.occupancy_now} format={(v) => count(v, 1)} note="people in measured areas" />
-        <Tile label="Average dwell today" stat={s?.avg_dwell_seconds} format={duration} note="vs. yesterday" />
-        <Tile label="Queue now" stat={s?.queue_length_now} format={(v) => count(v, 1)} note="people waiting" />
+        <Tile label="Came by today" stat={s?.visitors_today} format={(v) => count(v)} note="vs. this time yesterday" />
+        <Tile label="Near me now" stat={s?.occupancy_now} format={(v) => count(v, 1)} note="people in my watch spots" />
+        <Tile label="Average stay today" stat={s?.avg_dwell_seconds} format={duration} note="vs. yesterday" />
+        <Tile label="Waiting now" stat={s?.queue_length_now} format={(v) => count(v, 1)} note="people in waiting spots" />
         <Tile label="Average wait today" stat={s?.avg_wait_seconds} format={duration} note="vs. yesterday" lowerIsBetter />
       </div>
 
       <div className="grid">
-        {chart("Visitors", `People entering per ${per}, all counting lines`, visitors.data, "bar", "visitors")}
+        {chart("Who came by", `People I saw come in per ${per}`, visitors.data, "bar", "people")}
         <div className="grid two">
-          {chart("People in measured areas", `Average per ${per}`, occupancy.data, "line", "people")}
-          {chart("Queue length", `Average people waiting per ${per}`, queue.data, "line", "waiting")}
+          {chart("Keeping me company", `Average people in my watch spots per ${per}`, occupancy.data, "line", "people")}
+          {chart("Waiting around", `Average people waiting per ${per}`, queue.data, "line", "waiting")}
         </div>
-        {chart("Checkout wait", `Average wait per ${per}`, wait.data, "line", "wait", (v) => duration(v))}
+        {chart("How long they waited", `Average wait per ${per}`, wait.data, "line", "wait", (v) => duration(v))}
       </div>
     </Shell>
   );

@@ -5,9 +5,9 @@ import { HeatmapLayer } from "./HeatmapLayer";
 import { LiveImage } from "./LiveImage";
 
 const KIND: Record<ZoneKind, { label: string; colour: string; help: string }> = {
-  line: { label: "Counting line", colour: "var(--zone-line)", help: "Click two points across a doorway. The arrow shows which way counts as “in”." },
-  area: { label: "Area", colour: "var(--zone-area)", help: "Click around a display or aisle to measure how many people are there and how long they stay." },
-  queue: { label: "Queue", colour: "var(--zone-queue)", help: "Click around where people wait to pay. Only people who stay a few seconds count." },
+  line: { label: "Doorway", colour: "var(--zone-line)", help: "Click two points across a doorway and I’ll count who comes and goes. The arrow shows which way counts as “in”." },
+  area: { label: "Hangout", colour: "var(--zone-area)", help: "Click around a sofa, table or play corner and I’ll notice who hangs out there and for how long." },
+  queue: { label: "Waiting spot", colour: "var(--zone-queue)", help: "Click around a place where people wait. I only count those who stay a few seconds." },
 };
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
 
@@ -126,7 +126,7 @@ export function ZoneEditor({ camera, zones, canEdit, heatmap, onChanged }: {
           {frameOk
             // eslint-disable-next-line @next/next/no-img-element -- authenticated API image, not a static asset
             ? <img src={frameUrl(camera.id)} alt={`View from ${camera.name}`} draggable={false} onError={() => setFrameOk(false)} />
-            : <div className="placeholder">No camera image yet. It appears here the first time this store’s edge device connects. You can still draw zones now.</div>}
+            : <div className="placeholder">I can’t see anything yet. My first picture appears when my home computer connects. You can still draw watch spots now.</div>}
           {live && <LiveImage url={liveUrl(camera.id)} alt={`Live view from ${camera.name}`} onStatus={setLiveOk} />}
           {heatmap && <HeatmapLayer data={heatmap} />}
           <svg>
@@ -140,10 +140,10 @@ export function ZoneEditor({ camera, zones, canEdit, heatmap, onChanged }: {
             <button aria-pressed={!live} onClick={() => setLive(false)}>Still</button>
           </div>
           <span role="status">
-            {!live ? "Showing the saved still image."
-              : liveOk ? "Live from the camera. The video stays on this computer."
-              : liveOk === null ? "Connecting to the camera…"
-              : "Live video is unavailable. It only works on the computer running the edge agent, while the agent is running. Retrying…"}
+            {!live ? "This is a picture I saved earlier."
+              : liveOk ? "Live through my eye. The video stays on this computer."
+              : liveOk === null ? "Opening my eye…"
+              : "I can’t show live video right now. It only works on my home computer while my edge agent is running. Trying again…"}
           </span>
         </div>
       </div>
@@ -151,8 +151,8 @@ export function ZoneEditor({ camera, zones, canEdit, heatmap, onChanged }: {
       <div className="card">
         {!tool && (
           <>
-            <h2>Zones</h2>
-            {local.length === 0 && <p className="small muted" style={{ marginTop: 6 }}>Nothing is measured until you draw a zone.</p>}
+            <h2>Watch spots</h2>
+            {local.length === 0 && <p className="small muted" style={{ marginTop: 6 }}>I’m just looking around. Draw a watch spot and I’ll start keeping count.</p>}
             <ul className="zonelist" style={{ margin: "8px 0 14px" }}>
               {local.map((z) => (
                 <li key={z.id}>
@@ -169,7 +169,7 @@ export function ZoneEditor({ camera, zones, canEdit, heatmap, onChanged }: {
             </ul>
             {canEdit ? (
               <>
-                <label>Add a zone</label>
+                <label>Add a watch spot</label>
                 <div className="row">
                   {(Object.keys(KIND) as ZoneKind[]).map((k) => (
                     <button key={k} onClick={() => { setTool(k); setDraft([]); }}>
@@ -177,9 +177,9 @@ export function ZoneEditor({ camera, zones, canEdit, heatmap, onChanged }: {
                     </button>
                   ))}
                 </div>
-                <p className="small muted" style={{ marginTop: 10 }}>Drag a zone’s corners to adjust it.</p>
+                <p className="small muted" style={{ marginTop: 10 }}>Drag a spot’s corners to adjust it.</p>
               </>
-            ) : <p className="small muted">Your role can view zones but not change them.</p>}
+            ) : <p className="small muted">You can look at my watch spots but not change them.</p>}
           </>
         )}
         {tool && (
@@ -188,10 +188,10 @@ export function ZoneEditor({ camera, zones, canEdit, heatmap, onChanged }: {
             <p className="small muted" style={{ margin: "6px 0 12px" }}>{KIND[tool].help}</p>
             <div className="field">
               <label htmlFor="zone-name">Name</label>
-              <input id="zone-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={tool === "line" ? "Main entrance" : tool === "queue" ? "Checkout" : "Promo display"} />
+              <input id="zone-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={tool === "line" ? "Front door" : tool === "queue" ? "By the kettle" : "Sofa"} />
             </div>
             <div className="row">
-              <button className="primary" disabled={!draftDone} onClick={save}>Save zone</button>
+              <button className="primary" disabled={!draftDone} onClick={save}>Save spot</button>
               <button onClick={() => setDraft(draft.slice(0, -1))} disabled={draft.length === 0}>Undo point</button>
               <button onClick={cancel}>Cancel</button>
             </div>

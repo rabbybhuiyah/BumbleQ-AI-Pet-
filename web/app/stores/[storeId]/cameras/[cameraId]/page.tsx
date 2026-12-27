@@ -27,11 +27,11 @@ export default function CameraPage() {
       <div className="head">
         <div>
           <h1>{camera.data?.name ?? " "}</h1>
-          <p className="small muted">Zones tell the system what to measure in this camera’s view.</p>
+          <p className="small muted">This is what I see. Draw watch spots to tell me what to keep an eye on.</p>
         </div>
         <div className="row">
-          <span className="small muted">Heatmap</span>
-          <div className="seg" role="group" aria-label="Heatmap period">
+          <span className="small muted">Footprints</span>
+          <div className="seg" role="group" aria-label="Footprints period">
             {HEAT.map((h) => (
               <button key={h.label} aria-pressed={h.hours === hours} onClick={() => setHours(h.hours)}>{h.label}</button>
             ))}
@@ -52,7 +52,7 @@ export default function CameraPage() {
         <div className="row small muted" style={{ marginTop: 10 }}>
           {showHeat
             ? <>Where people walked: <span>fewer</span><span className="ramp" /><span>more</span></>
-            : heat.data && <>No heatmap data for this period yet.</>}
+            : heat.data && <>No footprints to show for this time yet.</>}
         </div>
       )}
     </Shell>

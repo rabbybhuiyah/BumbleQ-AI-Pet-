@@ -25,9 +25,9 @@ from app.security import hash_password, new_token, token_hash
 
 EMAIL, PASSWORD = "demo@retail-vision.dev", "demo-password"
 ZONES = [
-    ("line", "Entrance line", [[0.05, 0.5], [0.95, 0.5]]),
-    ("area", "Promo display", [[0.3, 0.3], [0.7, 0.3], [0.7, 0.7], [0.3, 0.7]]),
-    ("queue", "Checkout queue", [[0.05, 0.6], [0.45, 0.6], [0.45, 0.95], [0.05, 0.95]]),
+    ("line", "Front door", [[0.05, 0.5], [0.95, 0.5]]),
+    ("area", "Sofa", [[0.3, 0.3], [0.7, 0.3], [0.7, 0.7], [0.3, 0.7]]),
+    ("queue", "By the kettle", [[0.05, 0.6], [0.45, 0.6], [0.45, 0.95], [0.05, 0.95]]),
 ]
 
 
@@ -45,7 +45,7 @@ def traffic(local: datetime) -> float:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=7)
-    ap.add_argument("--timezone", default="Asia/Singapore")
+    ap.add_argument("--timezone", default="Asia/Dhaka")
     args = ap.parse_args()
     rnd = random.Random(7)
     tz = ZoneInfo(args.timezone)
@@ -58,12 +58,12 @@ def main() -> None:
             db.delete(old)
             db.flush()
 
-        org = Organization(name="Demo Retail Co")
+        org = Organization(name="Bumble Q’s family")
         user = User(email=EMAIL, password_hash=hash_password(PASSWORD))
         db.add_all([org, user])
         db.flush()
         db.add(Membership(user_id=user.id, org_id=org.id, role="owner"))
-        store = Store(org_id=org.id, name="Orchard Road flagship", timezone=args.timezone)
+        store = Store(org_id=org.id, name="Bumble Q’s Home", timezone=args.timezone)
         db.add(store)
         db.flush()
         camera = Camera(store_id=store.id, name="Entrance")
@@ -74,7 +74,7 @@ def main() -> None:
             zones[kind] = Zone(camera_id=camera.id, kind=kind, name=name, points=points, settings={})
             db.add(zones[kind])
         token = new_token("rvd")
-        db.add(Device(store_id=store.id, name="Store mini-PC", token_hash=token_hash(token)))
+        db.add(Device(store_id=store.id, name="Desk PC", token_hash=token_hash(token)))
         db.flush()
 
         end = datetime.now(timezone.utc).replace(second=0, microsecond=0)

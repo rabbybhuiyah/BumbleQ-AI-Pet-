@@ -1,6 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Mascot } from "@/components/Mascot";
 import { api } from "@/lib/api";
 
 export default function LoginPage() {
@@ -29,12 +30,16 @@ export default function LoginPage() {
 
   return (
     <div className="auth">
-      <div className="brand" style={{ padding: 0, marginBottom: 18 }}><i />Retail Vision</div>
+      <div className="hello">
+        <Mascot size={112} asleep={busy} />
+        <div className="brand">Bumble Q’s Brain</div>
+        <p className="muted">Buzz buzz! Come see what I see.</p>
+      </div>
       <form className="card" onSubmit={submit}>
-        <h1 style={{ marginBottom: 16 }}>{mode === "login" ? "Sign in" : "Create your account"}</h1>
+        <h1 style={{ marginBottom: 16 }}>{mode === "login" ? "Welcome back" : "Adopt Bumble Q"}</h1>
         {mode === "signup" && (
           <div className="field">
-            <label htmlFor="org">Company name</label>
+            <label htmlFor="org">Family name</label>
             <input id="org" required value={form.org_name} onChange={set("org_name")} />
           </div>
         )}
@@ -53,9 +58,9 @@ export default function LoginPage() {
         </button>
       </form>
       <p className="small muted" style={{ marginTop: 14, textAlign: "center" }}>
-        {mode === "login" ? "New here? " : "Already have an account? "}
+        {mode === "login" ? "First time here? " : "Already have a Bumble Q? "}
         <button className="link" onClick={() => { setMode(mode === "login" ? "signup" : "login"); setError(null); }}>
-          {mode === "login" ? "Create an account" : "Sign in"}
+          {mode === "login" ? "Adopt Bumble Q" : "Sign in"}
         </button>
       </p>
     </div>

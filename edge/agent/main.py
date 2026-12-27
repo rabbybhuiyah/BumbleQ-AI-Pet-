@@ -39,7 +39,7 @@ def print_batch(batch: MetricsBatch) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="Retail vision edge agent")
+    p = argparse.ArgumentParser(description="Bumble Q’s eyes: the edge vision agent")
     p.add_argument("--config", help="local EdgeConfig JSON (instead of fetching from the API)")
     p.add_argument("--api", help="cloud API base URL")
     p.add_argument("--token", help="device token")
