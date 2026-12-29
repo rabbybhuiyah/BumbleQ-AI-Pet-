@@ -2,5 +2,7 @@
 av
 edge-tts
 faster-whisper
+huggingface-hub
+kaldi-native-fbank
 nvidia-cublas-cu12; platform_system == "Windows" or platform_system == "Linux"
 nvidia-cudnn-cu12==9.*; platform_system == "Windows" or platform_system == "Linux"

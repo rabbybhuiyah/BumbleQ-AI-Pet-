@@ -206,3 +206,80 @@ def test_speaker_ends_with_silence_so_the_last_word_is_heard(monkeypatch):
     silence = mulaw(np.zeros(1, np.int16))
     assert sock.sent.count(mulaw(word[:1])) == 800
     assert sock.sent.endswith(silence * 800)
+
+
+def test_a_players_new_word_is_not_taken_for_its_own_echo():
+    from pet.ears import echo
+    assert not echo("My word is turtle.", "Yay! My word is elephant, your turn!")
+    assert not echo("The next word is turtle", "The next word is elephant")
+    assert echo("My word is elephant", "Yay! My word is elephant. Your turn!")  # a sentence before the last
+    assert echo("My word is elephants", "My word is elephant!")  # its own voice, slightly misheard
+
+
+def _brain(answer="Okay!"):
+    sent = []
+    return brain.Brain("k", lambda body: (sent.append(body), {"choices": [{"message": {"content": answer}}]})[1]), sent
+
+
+def test_brain_is_told_who_said_each_turn():
+    b, sent = _brain()
+    b.reply("My word is elephant", [], who="Voice 1")
+    b.remember("look left", "Okay, I turned!", who="Voice 1")
+    b.reply("turtle", [], who="Voice 2, Claude")
+    b.reply("what was the last word?", [], who="Voice 1")
+    heard = [m["content"] for m in sent[-1]["messages"] if m["role"] == "user"]
+    assert heard[0] == "[Voice 1] My word is elephant"
+    assert heard[1] == "[Voice 1] look left"
+    assert heard[2] == "[Voice 2, Claude] turtle"
+    assert heard[3].endswith("[Voice 1] what was the last word?")
+
+
+def test_brain_does_not_say_the_speaker_labels_aloud():
+    b, sent = _brain("[Voice 2, Claude] [note] Your turn, Claude!")
+    assert b.reply("turtle", [], who="Voice 2, Claude") == "Your turn, Claude!"
+    b.reply("next", [])
+    assert sent[-1]["messages"][2]["content"] == "Your turn, Claude!"
+
+
+def _voices(monkeypatch):
+    """Voices whose "embedding" is chosen by each clip's loudness, so no model is needed."""
+    from pet import speakers
+    directions = {}
+
+    def clip(direction, seconds=2.0):
+        level = 0.1 + 0.01 * len(directions)
+        directions[round(level, 3)] = np.array(direction, np.float32) / np.linalg.norm(direction)
+        return np.full(int(seconds * RATE), level, np.float32)
+
+    return speakers.Voices(lambda audio: directions[round(float(audio[0]), 3)]), clip
+
+
+def test_tells_voices_apart_and_remembers_their_names(monkeypatch):
+    voices, clip = _voices(monkeypatch)
+    assert voices.who(clip([1, 0, 0]), "hello Bumble Q") == "Voice 1"
+    assert voices.who(clip([0, 1, 0]), "My name is Claude.") == "Voice 2, Claude"
+    assert voices.who(clip([1, 0.2, 0]), "elephant") == "Voice 1"
+    assert voices.who(clip([0.2, 1, 0], 0.6), "turtle") == "Voice 2, Claude"  # one word is enough once known
+
+
+def test_does_not_guess_an_unclear_voice(monkeypatch):
+    from pet.speakers import UNSURE
+    voices, clip = _voices(monkeypatch)
+    assert voices.who(clip([1, 0, 0], 0.6), "hi") == UNSURE  # too short to learn a new voice from
+    assert voices.who(clip([1, 0, 0]), "hello there") == "Voice 1"
+    assert voices.who(clip([0, 1, 0]), "hello there") == "Voice 2"
+    assert voices.who(clip([1, 1, 0]), "rabbit") == UNSURE  # as much like one as the other
+    assert voices.who(clip([1, 1, 0]), "My name is Rabbit") == UNSURE
+    assert voices.who(clip([0, 1, 0]), "tiger") == "Voice 2"  # nobody was renamed
+    assert voices.who(np.zeros(RATE, np.float32), "") == UNSURE
+
+
+@pytest.mark.parametrize("text, name", [
+    ("Hi, my name is Claude.", "Claude"), ("I'm Claude!", "Claude"), ("I am Claude, nice to meet you", "Claude"),
+    ("আমার নাম রাব্বি।", "রাব্বি"), ("আমার নাম কি?", None), ("আমার নাম জানো?", None), ("Is my name Rabbit?", None),
+    ("My name is not Rabbit", None), ("I'm hungry", None), ("I am Claude's friend", None), ("rabbit", None),
+    ("My word is rabbit", None), ("I'm Bumble Q", None), ("What is my name?", None), ("Do you think my name is Rabbit?", None),
+])
+def test_learns_a_name_only_from_an_introduction(text, name):
+    from pet.speakers import introduced
+    assert introduced(text) == name
