@@ -6,7 +6,7 @@ import logging
 import os
 import re
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import cv2
 import numpy as np
@@ -63,6 +63,24 @@ def file_frames(path: str, target_fps: float, start_ts: float) -> Iterator[tuple
         cap.release()
 
 
+def unless_private(frames: Callable[[], Iterator], private: Callable[[], bool]) -> Iterator:
+    """The frames, except in privacy mode: then the camera is closed until it ends."""
+    while True:
+        if private():
+            time.sleep(1)
+            continue
+        reading = frames()
+        try:
+            for item in reading:
+                if private():
+                    break
+                yield item
+            else:
+                return
+        finally:
+            reading.close()
+
+
 def live_frames(url: str, target_fps: float, reconnect_delay: float = 5.0) -> Iterator[tuple[np.ndarray, float]]:
     """Yields (frame, wall-clock timestamp) from a stream, reconnecting forever."""
     interval = 1.0 / target_fps
@@ -73,15 +91,17 @@ def live_frames(url: str, target_fps: float, reconnect_delay: float = 5.0) -> It
             time.sleep(reconnect_delay)
             continue
         last = 0.0
-        while True:
-            if not cap.grab():
-                log.warning("stream %s dropped, reconnecting", redact(url))
-                break
-            now = time.time()
-            if now - last >= interval:
-                ok, frame = cap.retrieve()
-                if ok:
-                    last = now
-                    yield frame, now
-        cap.release()
+        try:
+            while True:
+                if not cap.grab():
+                    log.warning("stream %s dropped, reconnecting", redact(url))
+                    break
+                now = time.time()
+                if now - last >= interval:
+                    ok, frame = cap.retrieve()
+                    if ok:
+                        last = now
+                        yield frame, now
+        finally:
+            cap.release()
         time.sleep(reconnect_delay)

@@ -6,6 +6,7 @@ import datetime
 import hashlib
 import logging
 import os
+import queue
 import re
 import socket
 import struct
@@ -13,11 +14,12 @@ import threading
 import time
 import urllib.request
 from collections.abc import Iterable
-from itertools import chain
 from urllib.parse import unquote, urlsplit
 from xml.sax.saxutils import escape
 
 import numpy as np
+
+from .shared import speaker_turn
 
 log = logging.getLogger("body")
 SPEAKER_RATE = 8000
@@ -40,6 +42,7 @@ def mulaw(pcm: np.ndarray) -> bytes:
     return (~(sign | (exponent << 4) | mantissa) & 0xFF).astype(np.uint8).tobytes()
 
 TAIL_SECONDS = 1.5
+STILL_SECONDS = 1.0  # the video shows a turn about half a second late
 
 
 class Speaker:
@@ -53,8 +56,9 @@ class Speaker:
 
     def play(self, pieces: Iterable[np.ndarray], stop: threading.Event | None = None) -> None:
         """Plays each piece as soon as it is ready, over one connection."""
-        with socket.create_connection(self._addr, 5) as sock:
+        with speaker_turn(), socket.create_connection(self._addr, 5) as sock:
             sock.settimeout(5)
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)  # tiny RTP packets must not wait for ACKs
             rtsp = _Rtsp(sock, self._user, self._password)
             sdp = rtsp.request("DESCRIBE", self._url, _BACKCHANNEL + "Accept: application/sdp\r\n")
             track = next((re.search(r"a=control:(\S+)", m)[1] for m in re.split(r"(?=^m=)", sdp, flags=re.M)
@@ -65,24 +69,72 @@ class Speaker:
             reply = rtsp.request("SETUP", control, _BACKCHANNEL + "Transport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n")
             session = f"Session: {re.search(r'Session: *([^;\s]+)', reply, re.I)[1]}\r\n"
             rtsp.request("PLAY", self._url, _BACKCHANNEL + session + "Range: npt=0.000-\r\n")
-            self._send(sock, pieces, stop)
-            rtsp.send("TEARDOWN", self._url, _BACKCHANNEL + session)
+            try:
+                self._send(sock, pieces, stop)
+            finally:  # also when the voice fails halfway, or the camera may keep its speaker taken
+                rtsp.send("TEARDOWN", self._url, _BACKCHANNEL + session)
 
     @staticmethod
     def _send(sock: socket.socket, pieces: Iterable[np.ndarray], stop: threading.Event | None) -> None:
-        ssrc, n, clock = int.from_bytes(os.urandom(4), "big"), 0, 0.0
-        # The camera plays late and drops what is left when the connection ends, so silence goes last.
-        for pcm in chain(pieces, [np.zeros(int(TAIL_SECONDS * SPEAKER_RATE), np.int16)]):
-            data = mulaw(np.concatenate((pcm, np.zeros(-len(pcm) % PACKET, np.int16))))
-            clock = max(clock, time.monotonic())
-            for i in range(0, len(data), PACKET):
-                if stop is not None and stop.is_set():
-                    return
-                header = struct.pack(">BBHII", 0x80, 0x80 if n == 0 else 0, n & 0xFFFF, n * PACKET, ssrc)
-                packet = header + data[i:i + PACKET]
-                sock.sendall(struct.pack(">cBH", b"$", 0, len(packet)) + packet)
-                n, clock = n + 1, clock + PACKET / SPEAKER_RATE
-                time.sleep(max(0.0, clock - time.monotonic()))
+        """Streams the audio over the RTSP connection: one 20 ms packet every tick, never a gap.
+
+        The voice arrives slower than the speaker plays it (the first sentence takes a moment; a
+        later one may still be on its way as the one before ends). The audio is therefore pulled in
+        a background thread, and when nothing is waiting the tick sends silence — stopping the
+        stream instead would drain the camera's buffer and every sentence would come out stuttering.
+        A little silence goes at the very end too: the camera plays late and drops what is left when
+        the connection closes.
+        """
+        ssrc, n = int.from_bytes(os.urandom(4), "big"), 0
+        arriving: queue.Queue = queue.Queue()
+
+        def fetch() -> None:
+            try:
+                for pcm in pieces:
+                    arriving.put(pcm)
+            except Exception as exc:  # handed to the sender, who stops the phrase
+                arriving.put(exc)
+            arriving.put(None)
+
+        threading.Thread(target=fetch, daemon=True).start()
+        quiet = b"\xff" * PACKET  # mu-law silence
+        pending = bytearray()
+        ending, tail = False, int(TAIL_SECONDS * SPEAKER_RATE)  # tail: silence samples still to send
+        clock = time.monotonic()
+        while True:
+            if stop is not None and stop.is_set():
+                return
+            while len(pending) < PACKET and not ending:
+                try:
+                    item = arriving.get_nowait()
+                except queue.Empty:
+                    break
+                if item is None:
+                    ending = True
+                elif isinstance(item, Exception):
+                    raise item
+                else:
+                    pending += mulaw(np.concatenate((item, np.zeros(-len(item) % PACKET, np.int16))))
+            if len(pending) >= PACKET:
+                data, pending = bytes(pending[:PACKET]), pending[PACKET:]
+            elif ending and pending:
+                data = bytes(pending) + quiet[len(pending):]
+                pending.clear()
+            elif not ending:
+                data = quiet  # the voice is still on its way: keep the stream alive with silence
+            elif tail > 0:
+                data = quiet
+                tail -= PACKET
+            else:
+                return
+            header = struct.pack(">BBHII", 0x80, 0x80 if n == 0 else 0, n & 0xFFFF, n * PACKET, ssrc)
+            packet = header + data
+            sock.sendall(struct.pack(">cBH", b"$", 0, len(packet)) + packet)
+            n += 1
+            clock += PACKET / SPEAKER_RATE
+            delay = clock - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
 
 
 class _Rtsp:
@@ -136,18 +188,28 @@ class Head:
     """Turns the camera. It ignores ONVIF's relative moves, so turns are timed."""
 
     def __init__(self, source: str, profile: str = "Profile000") -> None:
-        u = urlsplit(source)
-        self._url = f"http://{u.hostname}/onvif/ptz_service"
-        self._user, self._password, self._profile = unquote(u.username or ""), unquote(u.password or ""), profile
+        self._source, self._profile = source, profile
+        self._turning = threading.Lock()  # one movement at a time
+        self._moved_at = float("-inf")
+        self.panned = 0.0  # speed times seconds, all turns together; roughly which way it looks
 
     def turn(self, pan: float, tilt: float = 0.0, seconds: float = 0.3) -> None:
         """Turns at the given speed, -1..1, and always stops again."""
-        try:
-            self._call("ContinuousMove", '<Velocity><PanTilt xmlns="http://www.onvif.org/ver10/schema" '
-                                         f'x="{pan:.2f}" y="{tilt:.2f}"/></Velocity>')
-            time.sleep(seconds)
-        finally:
-            self._call("Stop", "<PanTilt>true</PanTilt><Zoom>true</Zoom>")
+        with self._turning:
+            try:
+                self._call("ContinuousMove", '<Velocity><PanTilt xmlns="http://www.onvif.org/ver10/schema" '
+                                             f'x="{pan:.2f}" y="{tilt:.2f}"/></Velocity>')
+                time.sleep(seconds)
+            finally:
+                try:
+                    self._call("Stop", "<PanTilt>true</PanTilt><Zoom>true</Zoom>")
+                finally:
+                    self._moved_at = time.monotonic()
+                    self.panned += pan * seconds
+
+    def still(self) -> bool:
+        """Whether the head has been at rest long enough that the picture is, too."""
+        return not self._turning.locked() and time.monotonic() - self._moved_at >= STILL_SECONDS
 
     def wiggle(self) -> None:
         """A happy little shake that ends where it began. Never fatal."""
@@ -159,19 +221,26 @@ class Head:
             log.warning("could not turn the head: %s", type(exc).__name__)
 
     def _call(self, action: str, body: str) -> str:
-        nonce = os.urandom(16)
-        created = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        digest = base64.b64encode(hashlib.sha1(nonce + created.encode() + self._password.encode()).digest()).decode()
-        xml = (
-            '<?xml version="1.0"?><s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Header>'
-            f'<Security s:mustUnderstand="1" xmlns="{_WSSE}wssecurity-secext-1.0.xsd"><UsernameToken>'
-            f'<Username>{escape(self._user)}</Username>'
-            f'<Password Type="{_WSSE}username-token-profile-1.0#PasswordDigest">{digest}</Password>'
-            f'<Nonce>{base64.b64encode(nonce).decode()}</Nonce>'
-            f'<Created xmlns="{_WSSE}wssecurity-utility-1.0.xsd">{created}</Created>'
-            f'</UsernameToken></Security></s:Header><s:Body><{action} xmlns="http://www.onvif.org/ver20/ptz/wsdl">'
-            f'<ProfileToken>{self._profile}</ProfileToken>{body}</{action}></s:Body></s:Envelope>'
-        )
-        request = urllib.request.Request(self._url, xml.encode(), {"Content-Type": "application/soap+xml"})
-        with urllib.request.urlopen(request, timeout=6) as reply:
-            return reply.read().decode()
+        return onvif(self._source, "/onvif/ptz_service", action, "http://www.onvif.org/ver20/ptz/wsdl",
+                     f"<ProfileToken>{self._profile}</ProfileToken>{body}")
+
+
+def onvif(source: str, path: str, action: str, namespace: str, body: str = "", timeout: float = 6) -> str:
+    """One signed ONVIF request to the camera at this RTSP address."""
+    u = urlsplit(source)
+    user, password = unquote(u.username or ""), unquote(u.password or "")
+    nonce = os.urandom(16)
+    created = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    digest = base64.b64encode(hashlib.sha1(nonce + created.encode() + password.encode()).digest()).decode()
+    xml = (
+        '<?xml version="1.0"?><s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Header>'
+        f'<Security s:mustUnderstand="1" xmlns="{_WSSE}wssecurity-secext-1.0.xsd"><UsernameToken>'
+        f'<Username>{escape(user)}</Username>'
+        f'<Password Type="{_WSSE}username-token-profile-1.0#PasswordDigest">{digest}</Password>'
+        f'<Nonce>{base64.b64encode(nonce).decode()}</Nonce>'
+        f'<Created xmlns="{_WSSE}wssecurity-utility-1.0.xsd">{created}</Created>'
+        f'</UsernameToken></Security></s:Header><s:Body><{action} xmlns="{namespace}">{body}</{action}></s:Body></s:Envelope>'
+    )
+    request = urllib.request.Request(f"http://{u.hostname}{path}", xml.encode(), {"Content-Type": "application/soap+xml"})
+    with urllib.request.urlopen(request, timeout=timeout) as reply:
+        return reply.read().decode()

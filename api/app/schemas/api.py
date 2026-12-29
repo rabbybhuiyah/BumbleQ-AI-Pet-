@@ -20,7 +20,7 @@ class Signup(BaseModel):
 
 
 class Login(BaseModel):
-    email: EmailStr
+    email: str = Field(min_length=1, max_length=320)  # or a username
     password: str
 
 

@@ -9,7 +9,7 @@ import sysconfig
 import threading
 import time
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from difflib import SequenceMatcher
 from pathlib import Path
 
@@ -18,6 +18,7 @@ import numpy as np
 log = logging.getLogger("ears")
 RATE = 16000
 TAP = "tap"
+VOICE = 0.02  # loudness of someone speaking near the camera
 WHISPER = "dropbox-dash/faster-whisper-large-v3-turbo"  # English, and telling the languages apart
 BANGLA = "OmiKhan/bangla-asr-whisper-medium-ct2"
 BANGLA_REVISION = "4dec732bf32206b26fa72f13600e1c11e1ec2ad0"
@@ -38,6 +39,15 @@ def wants_quiet(text: str) -> bool:
     return len(text.split()) <= 6 and bool(_QUIET.search(text))
 
 
+_FILLERS = re.compile(r"(?:hey|oi|ওই|এই|আরে|হে)", re.I)  # "hello" or "hi" alone is worth an answer
+
+
+def only_name(text: str) -> bool:
+    """Whether someone called its name and said nothing else (so it can notice at once)."""
+    words = [w for w in re.findall(r"[^\W_]+", text) if not _FILLERS.fullmatch(w)]
+    return called(text) and len(words) <= 2
+
+
 def echo(heard: str, said: str) -> bool:
     """Whether what was heard is mostly the pet's own last words, coming back late from the microphone.
 
@@ -53,7 +63,7 @@ class Phrases:
     """Cuts a stream of audio blocks into phrases, by loudness above the room's own noise."""
 
     START_BLOCKS = 3
-    SILENCE = 0.6  # seconds that end a phrase
+    SILENCE = 0.5  # seconds that end a phrase
     LONGEST = 15.0
 
     def __init__(self) -> None:
@@ -129,16 +139,27 @@ class Taps:
 
 
 class Ears:
-    def __init__(self, source: str) -> None:
+    def __init__(self, source: str, private: Callable[[], bool] = lambda: False) -> None:
+        self._private = private  # privacy mode: the microphone stays closed
         self._source = source
-        self._blocks: queue.Queue[np.ndarray] = queue.Queue()
+        self._blocks: queue.Queue[np.ndarray | None] = queue.Queue()  # None where it was deaf
+        self._loud_since: float | None = None
         self._phrases, self._taps = Phrases(), Taps()
-        self._muted_until = 0.0
+        self._deaf = (0.0, 0.0)  # from, until
         threading.Thread(target=self._listen, daemon=True).start()
 
-    def mute(self, seconds: float) -> None:
-        """Ignores the microphone for a while, so the pet does not hear itself."""
-        self._muted_until = time.monotonic() + seconds
+    def deafen(self) -> None:
+        """Ignores what the microphone hears from now on, so the pet does not hear itself."""
+        self._deaf = (time.monotonic(), float("inf"))
+
+    def listen(self, after: float = 0.0) -> None:
+        """Hears again, that many seconds from now. What was said before deafen() is not lost."""
+        self._deaf = (self._deaf[0], time.monotonic() + after)
+
+    def voice_now(self) -> bool:
+        """Whether someone seems to be speaking at this moment."""
+        since = self._loud_since
+        return since is not None and time.monotonic() - since >= 0.25
 
     def phrases(self) -> Iterator[np.ndarray | str | None]:
         """Each phrase as it ends, TAP for a tap on the head, and None about once a second in between."""
@@ -151,7 +172,7 @@ class Ears:
                 block = self._blocks.get(timeout=1.0)
             except queue.Empty:
                 continue
-            if time.monotonic() < self._muted_until:
+            if block is None:
                 self._phrases.reset()
                 self._taps.reset()
                 continue
@@ -161,17 +182,36 @@ class Ears:
             if phrase is not None:
                 yield phrase
 
+    def _heard(self, block: np.ndarray) -> None:
+        now = time.monotonic()
+        if self._deaf[0] <= now < self._deaf[1]:
+            self._loud_since = None
+            self._blocks.put(None)
+            return
+        if float(np.sqrt(np.mean(block ** 2))) < VOICE:
+            self._loud_since = None
+        elif self._loud_since is None:
+            self._loud_since = now
+        self._blocks.put(block)
+
     def _listen(self) -> None:
         import av
 
         while True:
+            if self._private():
+                self._loud_since = None
+                time.sleep(1)
+                continue
             try:
                 with av.open(self._source, timeout=10, options={
                         "rtsp_transport": "tcp", "allowed_media_types": "audio", "fflags": "nobuffer"}) as stream:
                     to_mono = av.AudioResampler(format="flt", layout="mono", rate=RATE)
                     for frame in stream.decode(audio=0):
+                        if self._private():
+                            self._blocks.put(None)  # forget a sentence it was in the middle of
+                            break
                         for f in to_mono.resample(frame):
-                            self._blocks.put(f.to_ndarray().ravel())
+                            self._heard(f.to_ndarray().ravel())
             except (av.error.FFmpegError, OSError) as exc:
                 log.warning("microphone lost (%s), reconnecting", type(exc).__name__)
             time.sleep(2)

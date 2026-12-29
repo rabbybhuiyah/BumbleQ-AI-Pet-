@@ -42,3 +42,13 @@ def test_viewer_can_read_but_not_write(acme, db):
     assert len(v.get("/stores").json()) == 1
     assert v.post("/stores", json={"name": "New"}).status_code == 403
     assert v.delete(f"/zones/{acme.line['id']}").status_code == 403
+
+
+def test_a_plain_username_can_sign_in(acme, db):
+    user = db.query(User).first()
+    user.email = "keeper"
+    db.commit()
+    fresh = TestClient(app)
+    assert fresh.post("/auth/login", json={"email": " Keeper ", "password": "correct horse"}).status_code == 200
+    assert fresh.post("/auth/login", json={"email": "keeper", "password": "wrong"}).status_code == 401
+    assert fresh.post("/auth/login", json={"email": "", "password": "x"}).status_code == 422
