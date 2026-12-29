@@ -106,6 +106,11 @@ short knock and checks that its own picture shook at the same moment (the agent'
 live view on this computer), so a clap or a sharp word does not count, and "stop"
 or "চুপ করো" sends it back to waiting for its wake word. The first start downloads
 about 3.2 GB of speech models.
+
+Several people can talk with it, for example in a word game: it tells voices apart on this
+computer and forgets them when it stops. A voice needs about a second of speech to be learned,
+so let each player start with a sentence such as "Bumble Q, my name is Claude" rather than a
+single word. A voice it is not sure of is treated as unclear, not guessed.
 Run from `edge/`, with the agent above running:
 
 ```bash

@@ -10,6 +10,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Iterator
+from difflib import SequenceMatcher
 from pathlib import Path
 
 import numpy as np
@@ -38,9 +39,14 @@ def wants_quiet(text: str) -> bool:
 
 
 def echo(heard: str, said: str) -> bool:
-    """Whether what was heard is mostly the pet's own last words, coming back late from the microphone."""
+    """Whether what was heard is mostly the pet's own last words, coming back late from the microphone.
+
+    It must also end like something the pet said: "my word is turtle" after the pet's own "my word is elephant"
+    is a player's turn, not an echo.
+    """
     words, own = re.findall(r"[^\W_]+", heard.lower()), set(re.findall(r"[^\W_]+", said.lower()))
-    return len(words) >= 3 and sum(w in own for w in words) >= 0.7 * len(words)
+    return (len(words) >= 3 and sum(w in own for w in words) >= 0.7 * len(words)
+            and any(SequenceMatcher(None, words[-1], w).ratio() >= 0.7 for w in own))
 
 
 class Phrases:

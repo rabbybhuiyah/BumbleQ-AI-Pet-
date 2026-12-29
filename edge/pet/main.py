@@ -3,8 +3,9 @@
     python -m pet.config    once, to save your keys
     python -m pet.main      then say "Bumble Q" near the camera
 
-Speech is recognised on this computer. After its wake word is heard, the words and the
-names of what it sees go to DeepSeek, and its replies go to Microsoft's voice service.
+Speech and voices are recognised on this computer. After its wake word is heard, the words, a
+label for the voice ("Voice 2, Claude") and the names of what it sees go to DeepSeek, and its
+replies go to Microsoft's voice service.
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ from .camera import Head, Speaker
 from .ears import TAP, Ears, Transcriber, called, echo, wants_quiet
 from .follow import Follower, Presence, look
 from .shake import Shake
+from .speakers import Voices
 
 log = logging.getLogger("pet")
 AWAKE_SECONDS = 15.0  # after a reply, how long it keeps listening without its name
@@ -56,7 +58,7 @@ def main() -> int:
     follower = Follower(head, see)
     shake = Shake(args.live, camera.id)  # tells a real touch from a clap or a voice
     log.info("waking up...")
-    transcriber = Transcriber(args.device)
+    transcriber, voices = Transcriber(args.device), Voices()
     ears = Ears(camera.source)
 
     last_said = ""
@@ -99,7 +101,8 @@ def main() -> int:
         if time.monotonic() > awake_until and not called(text):
             log.info("(not for me: %s)", text)  # what it heard when nobody called it
             continue
-        log.info("You: %s", text)
+        who = voices.who(phrase, text)  # only of what is said to it, never of other talk in the room
+        log.info("%s: %s", who, text)
         if wants_quiet(text):  # it wakes again at "Bumble Q"
             say(BYE[voice.language(text)])
             awake_until, asleep = 0.0, True
@@ -118,16 +121,17 @@ def main() -> int:
             # Fixed words, chosen after the move really happened: the language model cannot
             # claim a turn that did not happen.
             answer = commands.spoken(kind, voice.language(text))
-            brain.remember(text, answer)
+            brain.remember(text, answer, who)
         else:
             follower.follow(120)  # while thinking and speaking; shortened below
             try:
-                answer = brain.reply(text, see()["objects"])
+                answer = brain.reply(text, see()["objects"], who=who)
             except (urllib.error.URLError, OSError, KeyError, ValueError) as exc:
                 code = getattr(exc, "code", None)
                 log.warning("DeepSeek did not answer: %s", {401: "the API key was refused", 402: "the account has no credit"}
                             .get(code, code or type(exc).__name__))
                 answer = SORRY
+                brain.remember(text, answer, who)  # the word played still counts
         say(answer)
         awake_until = time.monotonic() + AWAKE_SECONDS
         follower.follow(0 if action is not None else AWAKE_SECONDS)
