@@ -50,9 +50,9 @@ def signup(body: Signup, response: Response, db: Session = Depends(get_db)):
 
 @router.post("/login", response_model=Me)
 def login(body: Login, response: Response, db: Session = Depends(get_db)):
-    user = db.scalar(select(User).where(User.email == body.email.lower()))
+    user = db.scalar(select(User).where(User.email == body.email.strip().lower()))
     if user is None or not verify_password(user.password_hash, body.password):
-        raise HTTPException(status_code=401, detail="Wrong email or password")
+        raise HTTPException(status_code=401, detail="Wrong username or password")
     membership = db.scalar(select(Membership).where(Membership.user_id == user.id).order_by(Membership.id))
     if membership is None:
         raise HTTPException(status_code=403, detail="This account isn’t part of a family yet")

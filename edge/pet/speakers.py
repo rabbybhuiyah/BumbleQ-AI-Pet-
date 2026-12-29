@@ -84,7 +84,8 @@ class Voices:
         if seconds < TO_LEARN:
             return None
         if len(self._prints) >= MOST:
-            forgotten = next(iter(self._prints))
+            # someone passing by, or a video, rather than a player who gave their name
+            forgotten = next((n for n in self._prints if n not in self._names), next(iter(self._prints)))
             del self._prints[forgotten]
             self._names.pop(forgotten, None)
         self._count += 1

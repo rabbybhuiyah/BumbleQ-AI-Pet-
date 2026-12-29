@@ -3,44 +3,452 @@
     python -m pet.config    once, to save your keys
     python -m pet.main      then say "Bumble Q" near the camera
 
-Speech and voices are recognised on this computer. After its wake word is heard, the words, a
-label for the voice ("Voice 2, Claude") and the names of what it sees go to DeepSeek, and its
-replies go to Microsoft's voice service.
+Speech and voices are recognised on this computer. The words, a label for the voice ("Voice 2,
+Claude") and the names of what it sees go to DeepSeek with what it remembers, and its replies are spoken
+by a kid's voice from ElevenLabs. Bangla is its first language.
 """
 from __future__ import annotations
 
 import argparse
 import logging
+import os
+import queue
 import random
+import threading
 import time
 import urllib.error
+from collections.abc import Iterable, Iterator
+from itertools import chain
 
 from agent.uplink import Uplink
 
-from . import commands, config, voice
+from . import commands, config, faces, idle, settings, status, voice
 from .brain import Brain
 from .camera import Head, Speaker
-from .ears import TAP, Ears, Transcriber, called, echo, wants_quiet
-from .follow import Follower, Presence, look
+from .ears import TAP, Ears, Transcriber, called, echo, only_name, wants_quiet
+from .follow import Follower, Presence, look, step
+from .shared import Shared
+from .mood import SLEEPY, Mood
 from .shake import Shake
-from .speakers import Voices
+from .sight import Novelty, where
+from .sounds import sound
+from .speakers import UNSURE, Voices
 
 log = logging.getLogger("pet")
-AWAKE_SECONDS = 15.0  # after a reply, how long it keeps listening without its name
-ECHO_SECONDS = 0.5  # what the late microphone still brings back after this is caught by echo()
-INTRO = "Buzz buzz, Bumble Q is here! I am your little robot pet. Say Bumble Q when you want to talk to me."
+AWAKE_SECONDS = 45.0  # after a reply, how long it keeps listening without its name
+# The camera turns its microphone off while its speaker plays, about this long after the last sound was
+# sent. What still comes back is caught by echo().
+ECHO_SECONDS = 0.9
+HELD_SECONDS = 2.0  # how long it waits for the rest of a sentence
+UNANSWERED = 3  # after this many remarks without an answer it waits until someone talks to it
+POLITE_SECONDS = 12.0  # it says nothing by itself this soon after anyone nearby spoke
+INTRO = {"en": "Buzz buzz, Bumble Q is here! I am your little robot pet. Say Bumble Q when you want to talk to me.",
+         "bn": "বাজ বাজ, বাম্বল কিউ হাজির! আমি তোমার ছোট্ট রোবট পোষ্য। আমার সাথে কথা বলতে চাইলে বাম্বল কিউ বলো।"}
 BYE = {"en": "Okay, nap time!", "bn": "আচ্ছা, আমি চুপ করলাম!"}
-OUCH = ("আহ, ব্যথা লাগছে!", "এই, আমার মাথায় টোকা দিলে কে?", "হি হি, সুড়সুড়ি লাগছে!", "উফ! আস্তে, আমি তো ছোট্ট!",
-        "আরে আরে, মাথাটা ঘুরছে!")
-SORRY = "Oops, my brain got a little fuzzy. Can you say that again?"
+OUCH = ("Ouch, that hurt!", "Hey, who tapped my head?", "Hee hee, that tickles!", "Oof! Easy, I am only little!",
+        "Whoa whoa, my head is spinning!")
+WOKEN = ("Mmm... who is calling me? I was asleep!", "Aaah... my sleep is broken! Who tapped me?")
+# Just its name was called: said at once from lines kept ready (no think, no wait), then it listens.
+NOTICE = {"en": ("Yes? I am listening!", "Hm? What is it?", "Yes yes, I am here!"),
+          "bn": ("হ্যাঁ? বলো!", "উঁহুঁ? কী বলবে?", "হ্যাঁ হ্যাঁ, আমি এখানেই আছি!")}
+LANGUAGES = {"en": "English", "bn": "Bangla"}
+SEARCHING = {"en": "Let me find you!", "bn": "দাঁড়াও, তোমাকে খুঁজছি!"}
+GREET_AGAIN = 1800.0  # seconds until it greets the same person by name again
+FACE_SECONDS = 4.0  # how long it looks for a face it knows before it introduces itself
+HELLO = {"en": ("{}! It's you! I know that face!", "Buzz buzz! Hello {}, I was hoping it was you!", "Look who is here! Hi {}!"),
+         "bn": ("আরে, {}! তোমাকে দেখেই চিনে ফেলেছি!", "{} এসেছে! কী মজা!", "এই যে {}! আমি তোমার কথাই ভাবছিলাম!")}
+# A face it does not know yet: call out to them and invite them to talk.
+STRANGER = {"en": "Ooh, who are you? I don't think I know you yet! Come and talk with me, what's your name?",
+            "bn": "আরে, তুমি কে? তোমাকে তো চিনি না! কাছে এসে আমার সাথে কথা বলো তো, তোমার নাম কী?"}
+FACE = {  # how learning a face went; fixed words, so they are always true
+    "learned": {"en": "Click! {0}'s face is in my memory now. Next time I will say hello first!",
+                "bn": "ক্লিক! {0}-এর মুখটা এখন আমার মনে আছে। পরের বার আমিই আগে হ্যালো বলব!"},
+    "nobody": {"en": "I want to remember {0}'s face, but I cannot see it. Come close, look at me, and ask me again!",
+               "bn": "{0}-এর মুখটা মনে রাখতে চাই, কিন্তু দেখতে পাচ্ছি না। কাছে এসে আমার দিকে তাকাও, তারপর আবার বলো!"},
+    "many": {"en": "I see more than one face, and I do not want to mix you up. Only {0}, please, then ask me again!",
+             "bn": "আমি একটার বেশি মুখ দেখছি, গুলিয়ে ফেলব যে! শুধু {0} সামনে থাকো, তারপর আবার বলো!"},
+    "blurry": {"en": "Wiggly wiggly! I could not get a good look at {0}. Hold still and ask me again!",
+               "bn": "এত নড়লে দেখি কী করে! {0}, একটু স্থির হয়ে আবার বলো!"},
+    "known": {"en": "Hmm, I know this face as {1}! If that is wrong, tell me to forget {1}'s face.",
+              "bn": "হুম, এই মুখটা তো আমি {1} নামে চিনি! ভুল হলে বলো, {1}-এর মুখ ভুলে যাও।"},
+    "off": {"en": "I cannot learn faces yet, my face glasses are missing!", "bn": "আমি এখনো মুখ চিনতে শিখিনি!"},
+    "forgot": {"en": "Okay, I forgot {0}'s face.", "bn": "আচ্ছা, {0}-এর মুখটা ভুলে গেলাম।"},
+    "unknown": {"en": "I never learned {0}'s face, so there is nothing to forget!", "bn": "{0}-এর মুখ তো আমি শিখিইনি!"},
+}
+SORRY = {"en": "Oops, my brain got a little fuzzy. Can you say that again?",
+         "bn": "উফ, আমার মাথা একটু গুলিয়ে গেছে। আবার একবার বলবে?"}
+
+
+
+class Pet:
+    """Everything Bumble Q does with what it hears, sees and feels."""
+
+    def __init__(self, *, head, speaker, brain, ears, transcriber, follower, shake, see, live, faces=None, voices=None,
+                 may_move=lambda: True, tracking=lambda: "talking") -> None:
+        self.may_move, self.tracking = may_move, tracking  # what the panel allows
+        self.head, self.speaker, self.brain, self.ears = head, speaker, brain, ears
+        self.transcriber, self.follower, self.shake, self.see, self.live = transcriber, follower, shake, see, live
+        now = time.monotonic()
+        self.mood, self.idle = Mood(now), idle.Idle(now)
+        self.presence, self.novelty = Presence(), Novelty()
+        self.voices = voices  # tells who is talking by their voice, if it can
+        self.faces, self.greeted = faces, {}  # name: when it last greeted or talked with them
+        self.greet_by: float | None = None  # someone arrived, and by then it introduces itself
+        self.news: queue.SimpleQueue[str] = queue.SimpleQueue()  # to say at the next quiet moment
+        self.last_said, self.awake_until, self.people = "", 0.0, 0
+        self.saw_before = True
+        self.unfinished = ""  # words it held back an answer to, because they went on
+        self.unfinished_voice = ""  # and who said them
+        self.held_at = 0.0
+        self.person_at = head.panned  # which way it looked when it last saw someone
+        # It understands Bangla and English but always speaks English, so its own language is fixed.
+        self.chat_at, self.unanswered, self.language, self.voices_at = 0.0, 0, "en", float("-inf")
+        self._apply_settings()
+        self._plan_chat(now)
+
+    def run(self) -> None:
+        for phrase in self.ears.phrases():
+            if phrase is None:
+                self.look_around()
+            elif phrase is TAP:
+                self.touched()
+            else:
+                self.heard(phrase)
+
+    def state(self) -> dict:
+        """For the status page. Never what anyone said."""
+        mood = self.mood
+        return {"mood": mood.name, "light": mood.style.light, "mood_seconds": round(time.monotonic() - mood.since),
+                "resting": mood.resting, "listening": time.monotonic() < self.awake_until, "people": self.people,
+                "eyes": self.shake.sees(),
+                "settings": vars(self.live.now)}
+
+    def say(self, text: str | Iterable[str], noise: str | None = None) -> None:
+        """Speaks; the sentences may still be arriving."""
+        self.last_said = ""
+        # Whatever it just said (greeting, ouch, chatty remark, answer) opens a conversation window:
+        # the person can answer back without saying its name again.
+        self.awake_until = max(self.awake_until, time.monotonic() + AWAKE_SECONDS)
+
+        def sentences() -> Iterator[str]:
+            for sentence in [text] if isinstance(text, str) else text:
+                self.last_said = f"{self.last_said} {sentence}".strip()
+                log.info("Bumble Q (%s): %s", self.mood.name, sentence)
+                yield sentence
+
+        def spoken() -> Iterator:
+            self.ears.listen(after=ECHO_SECONDS)  # the last sound is on its way, the silence after it need not be waited for
+            yield from ()
+
+        style = self.mood.style
+        self.ears.deafen()
+        try:
+            first = [sound(noise)] if noise and self.live.now.sounds else []
+            self.speaker.play(chain(first, voice.pieces(sentences(), style.rate, style.pitch), spoken()))
+        except Exception as exc:  # a lost voice service or camera must not end the pet
+            log.warning("could not speak: %s", type(exc).__name__)
+            self.ears.listen(after=ECHO_SECONDS)
+        finally:
+            self.idle.busy(time.monotonic())
+            self._plan_chat(time.monotonic())
+
+    def look_around(self) -> None:
+        """About once a second, when nobody is speaking."""
+        self._apply_settings()
+        if self.unfinished and time.monotonic() - self.held_at >= HELD_SECONDS and not self.ears.voice_now():
+            text, self.unfinished = self.unfinished, ""  # nothing more came, so it answers what it heard
+            self._answer(text, named=True, may_wait=False, voice=self.unfinished_voice)
+            return
+        if not self.news.empty() and not self.ears.voice_now():
+            self.say(self.news.get())
+            self.awake_until = time.monotonic() + AWAKE_SECONDS
+            return
+        sees = self.shake.sees()
+        if sees != self.saw_before:
+            log.warning("the picture is back" if sees else "no picture from the camera")
+            self.saw_before = sees
+        now, mood, before = time.monotonic(), self.mood, self.mood.name
+        seen = self.see()
+        people = seen["people"]
+        self.people = len(people)
+        if people:
+            self.person_at = self.head.panned
+        arrived = self.presence.arrived(bool(people), now)
+        # While its head turns everything looks new and moving, so only people count then.
+        new = self.novelty.new(seen["objects"], now) if self.head.still() else []
+        if people or new or self.shake.moving():
+            mood.noticed(now, new=arrived or bool(new))
+        mood.update(now)
+        if mood.name != before:
+            log.info("mood: %s", mood.name)
+        if mood.resting or now <= self.awake_until or not sees:
+            return
+        if arrived:
+            self.greet_by = now + (FACE_SECONDS if self.faces and self.faces.works else 0.0)
+        friends = [f for f in self._who() if now - self.greeted.get(f[0], float("-inf")) >= GREET_AGAIN]
+        if friends or (self.greet_by is not None and now >= self.greet_by):
+            self.greet_by, self.unanswered = None, 0
+            self._met(now)
+            self.follower.follow(15)
+            if friends:
+                self.say(self._hello(friends), "hello")  # someone it knows by name: call them by name
+            elif self.faces and self.faces.works and self.faces.strangers():
+                self.say(STRANGER[self.language], "hello")  # a new face: call out, invite them to talk
+            else:
+                self.say(INTRO[self.language], "hello")
+        elif people and mood.name != SLEEPY and self.live.now.chatty and self.unanswered < UNANSWERED \
+                and now >= self.chat_at and now - self.voices_at >= POLITE_SECONDS:
+            self._chat(seen)
+        elif people and self.tracking() == "always":
+            self.follower.follow(4)
+        elif self.live.now.idle_motion and self.may_move() and not self.follower.following() \
+                and self.idle.due(now, mood.name):
+            self.idle.busy(now)
+            if step(people) is not None:  # someone is there, but not in the middle: look at them
+                self.follower.follow(4)
+                return
+            try:
+                idle.play(self.idle.pick(mood.name, bool(people)), self.head)
+            except (OSError, RuntimeError) as exc:
+                log.warning("could not turn the head: %s", type(exc).__name__)
+
+    def touched(self) -> None:
+        if self.mood.resting:
+            return
+        if not self.head.still():
+            log.info("a knock while the head was turning: ignored")
+            return
+        if not self.shake.sees():
+            log.info("a knock, but there is no picture to check it with: ignored")
+            return
+        felt, share, shift = self.shake.felt(self.live.now.tap_shift)
+        leftover = getattr(self.shake, "last", (0.0, 0.0, 0.0))[2]
+        log.info("a knock %s: the picture moved %.2f, %.1f%% of it changed, %.1f%% left over after aligning",
+                 "felt" if felt else "ignored", shift, share * 100, leftover * 100)
+        if not felt:
+            return
+        lines = WOKEN if self.mood.name == SLEEPY else OUCH
+        self.mood.enjoyed(time.monotonic())
+        self.unanswered = 0
+        self.follower.halt()
+        threading.Thread(target=self.head.wiggle, daemon=True).start()  # moves while it speaks
+        self.say(random.choice([line for line in lines if line != self.last_said]), "touch")
+
+    def heard(self, phrase) -> None:
+        text = self.transcriber.text(phrase)
+        if not text:
+            return
+        if echo(text, self.last_said):
+            log.info("(heard itself)")
+            return
+        self.voices_at = time.monotonic()
+        waited = bool(self.unfinished)  # only once, or a noisy room would silence it
+        named = called(text) or called(self.unfinished)
+        awake = time.monotonic() <= self.awake_until
+        if self.mood.resting and not named:
+            log.info("(resting, so it stays quiet: %s)", text)  # only its name wakes it again
+            return
+        voice = self.voices.who(phrase, text) if self.voices else ""
+        log.info("%s: %s", voice or "You", text)
+        if self.unfinished:
+            if UNSURE in (voice, self.unfinished_voice):  # most likely the same person going on
+                voice = self.unfinished_voice if voice == UNSURE else voice
+            elif voice != self.unfinished_voice:  # somebody else spoke: two turns, not one sentence
+                self.brain.remember(self.unfinished, voice=self.unfinished_voice)
+                self.unfinished = ""
+        text, self.unfinished = f"{self.unfinished} {text}".strip(), ""
+        # No wake word is needed: whatever is said near it goes to its brain, which answers what is
+        # meant for it and passes on what is not. Saying "Bumble Q" makes that certain.
+        self._answer(text, named or awake, may_wait=not waited, voice=voice)
+
+    def _answer(self, text: str, named: bool, may_wait: bool, voice: str = "") -> None:
+        if named and wants_quiet(text):  # it wakes again when its name is called
+            self.mood.rest(time.monotonic())
+            self.follower.follow(0)
+            self.say(BYE["en"], "yawn")
+            self.awake_until = 0.0
+            return
+        if named and only_name(text):
+            # Called by name and nothing else: it notices at once, in its own voice, and listens on.
+            self.mood.enjoyed(time.monotonic())
+            self.unanswered, self.language = 0, "en"
+            self.follower.follow(AWAKE_SECONDS)
+            self.say(random.choice(NOTICE[self.language]))
+            return
+        feeling = self.mood.style.feeling  # as it was when it was spoken to
+        action = commands.command(text)  # a head turn it was asked for, if any
+        if action is None:
+            answer = self._think(text, feeling, named, voice)
+            if answer is None:  # it keeps listening until its time is up, but does not join in
+                log.info("(not meant for me)")
+                self.follower.follow(0)
+                return
+            if may_wait and self.ears.voice_now():
+                log.info("(they are still talking, so it waits)")
+                self.unfinished, self.unfinished_voice, self.held_at = text, voice, time.monotonic()
+                self.awake_until = self.held_at + AWAKE_SECONDS
+                return
+        self.mood.enjoyed(time.monotonic())
+        self.unanswered, self.language = 0, "en"
+        if action is not None:
+            answer = self._move(action, text, voice)
+        self.say(answer)
+        if action is None:
+            threading.Thread(target=lambda: self._learn(text, voice), daemon=True).start()  # it can listen meanwhile
+        self.mood.enjoyed(time.monotonic())
+        self.awake_until = time.monotonic() + AWAKE_SECONDS
+        # An asked turn must not be undone by looking back at the person, unless that was the wish.
+        self.follower.follow(0 if action not in (None, "me") else AWAKE_SECONDS)
+
+    def _who(self) -> list[tuple[str, str]]:
+        """Whose faces it recognises right now, as (name, name in Bangla script)."""
+        return self.faces.who() if self.faces and self.faces.works else []
+
+    def _met(self, now: float) -> None:
+        self.greeted.update({name: now for name, _ in self._who()})
+
+    def _hello(self, friends: list[tuple[str, str]]) -> str:
+        names = [bangla if self.language == "bn" else name for name, bangla in friends]
+        log.info("recognised: %s", ", ".join(name for name, _ in friends))
+        return random.choice(HELLO[self.language]).format((" আর " if self.language == "bn" else " and ").join(names))
+
+    def _faces_note(self) -> str:
+        """Whose faces it recognises, in words for the brain."""
+        if not self.faces or not self.faces.works:
+            return ""
+        note = "Faces you recognise now: " + (", ".join(f"{name} ({bangla})" for name, bangla in self._who()) or "none")
+        strangers = self.faces.strangers()
+        return note + (f"; faces you do not know: {strangers}" if strangers else "")
+
+    def _face(self, wish: dict[str, str], lang: str) -> None:
+        """Learns or forgets a face, and tells how it went at the next quiet moment."""
+        name = wish.get("forget") or (wish["bangla"] if lang == "bn" and wish["bangla"] else wish["name"])
+        if not self.faces or not self.faces.works:
+            how, other = "off", ""
+        elif "forget" in wish:
+            how, other = "forgot" if self.faces.forget(name) else "unknown", ""
+        else:
+            how = other = self.faces.learn(wish["name"], wish["bangla"])
+            if how not in FACE:
+                how = "known"
+            elif how == "learned":
+                self.greeted[wish["name"]] = time.monotonic()  # they have just met
+        log.info("face of %s: %s", name, how)
+        self.news.put(FACE[how][lang].format(name, other))
+
+    def _learn(self, text: str, voice: str = "") -> None:
+        try:
+            learned, dropped, face = self.brain.learn(text, voice)
+        except (urllib.error.URLError, OSError, KeyError, ValueError) as exc:
+            log.warning("could not think about what to remember, so it tries again later: %s", type(exc).__name__)
+            return
+        for fact in learned:
+            log.info("learned: %s", fact)
+        if dropped:
+            log.info("forgot or corrected: %d", dropped)
+        if face:
+            self._face(face, "en")
+
+    def _move(self, action: str, text: str, voice: str = "") -> str:
+        self.follower.halt()  # it must stand still, or the follow would undo the asked turn
+        lang = "en"
+        try:
+            if action == "me" and not self.shake.sees():
+                did, kind = "Your eyes are not working, so you could not look for the person.", "blind"
+            else:
+                if action == "me" and not self.see()["people"]:
+                    self.say(SEARCHING[lang])
+                did, kind = commands.perform(action, self.head, self.see, self._turn,
+                                             self.person_at - self.head.panned)
+        except (OSError, RuntimeError) as exc:
+            log.warning("could not turn the head: %s", type(exc).__name__)
+            did, kind = "You tried to turn your head, but it did not move.", "failed"
+        log.info("moved: %s", did)
+        # Fixed words, chosen after the move really happened: the language model cannot
+        # claim a turn that did not happen.
+        answer = commands.spoken(kind, lang)
+        self.brain.remember(text, answer, voice)
+        return answer
+
+    def _turn(self, *how) -> bool | None:
+        """Turns the head and checks in the picture that it really moved."""
+        before = self.shake.picture()
+        self.head.turn(*how)
+        return self.shake.turned(before)
+
+    def _think(self, text: str, feeling: str, named: bool, voice: str = "") -> Iterable[str] | None:
+        """The answer, once its first sentence is there; None if there is nothing to say."""
+        self.follower.follow(120)  # while thinking and speaking; shortened afterwards
+        seen = self.see()
+        lang = "en"  # it understands Bangla, but it always answers in English
+        try:
+            answer = self.brain.talk(text, seen["objects"], mood=feeling, where=where(seen["people"]),
+                                    language=LANGUAGES[lang], named=named, eyes_work=self.shake.sees(), who=self._faces_note(),
+                                    voice=voice)
+            self._met(time.monotonic())
+            first = next(answer, None)
+            return None if first is None else chain([first], answer)
+        except (urllib.error.URLError, OSError, KeyError, ValueError) as exc:
+            code = getattr(exc, "code", None)
+            log.warning("DeepSeek did not answer: %s", {401: "the API key was refused", 402: "the account has no credit"}
+                        .get(code, code or type(exc).__name__))
+            if not named:
+                return None
+            self.brain.remember(text, SORRY[lang], voice)  # a word played still counts
+            return [SORRY[lang]]
+
+    def _plan_chat(self, now: float) -> None:
+        self.chat_at = now + self.live.now.chat_every * random.uniform(0.7, 1.4)
+
+    def _chat(self, seen: dict) -> None:
+        """Says something by itself, and listens for an answer."""
+        self.unanswered += 1
+        self._plan_chat(time.monotonic())
+        try:
+            answer = self.brain.remark(seen["objects"], self.mood.style.feeling, where(seen["people"]), LANGUAGES[self.language],
+                                       who=self._faces_note())
+            first = next(answer)
+        except (urllib.error.URLError, OSError, KeyError, ValueError) as exc:
+            log.warning("DeepSeek did not answer: %s", getattr(exc, "code", None) or type(exc).__name__)
+            return
+        if self.ears.voice_now():
+            return
+        self.follower.follow(60)
+        self.say(chain([first], answer))
+        self.awake_until = time.monotonic() + AWAKE_SECONDS
+        self.follower.follow(AWAKE_SECONDS)
+
+    def _apply_settings(self) -> None:
+        now = self.live.refresh()
+        self.mood.sleepy_after, self.mood.happy_for = now.sleepy_after, now.happy_for
+
+
+def already_running() -> bool:
+    """True when another Bumble Q already holds the (Windows) mutex.
+
+    Two pets at once fight over the camera's single speaker channel and both go mute, and the
+    desktop launcher's watchdog restarts the pet whenever it finds none — so a second copy must
+    bow out quietly instead of starting.
+    """
+    if os.name != "nt":
+        return False
+    import ctypes
+
+    kernel32 = ctypes.windll.kernel32
+    kernel32.CreateMutexW(None, False, r"Local\BumbleQPet")  # stays open for the life of the process
+    return kernel32.GetLastError() == 183  # ERROR_ALREADY_EXISTS
 
 
 def main() -> int:
     p = argparse.ArgumentParser(description="Bumble Q, the talking robot pet")
     p.add_argument("--api", default="http://localhost:8010", help="dashboard API")
     p.add_argument("--live", default="http://127.0.0.1:8090", help="edge agent's live view, for what it sees")
+    p.add_argument("--status-port", type=int, default=8091, help="where a panel can read its mood; 0 turns it off")
     p.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"], help="where to recognise speech")
     args = p.parse_args()
+    if already_running():
+        print("Bumble Q is already awake in another window; closing this one.")
+        return 0
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     for noisy in ("httpx", "faster_whisper"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
@@ -53,88 +461,31 @@ def main() -> int:
     if camera is None:
         p.error("the dashboard has no camera with an RTSP address")
 
-    head, speaker, brain = Head(camera.source), Speaker(camera.source), Brain(keys["DEEPSEEK_API_KEY"])
+    head, shared = Head(camera.source), Shared()
     see = lambda: look(args.live, camera.id)
-    follower = Follower(head, see)
-    shake = Shake(args.live, camera.id)  # tells a real touch from a clap or a voice
     log.info("waking up...")
-    transcriber, voices = Transcriber(args.device), Voices()
-    ears = Ears(camera.source)
-
-    last_said = ""
-
-    def say(text: str) -> None:
-        nonlocal last_said
-        last_said = text
-        log.info("Bumble Q: %s", text)
-        ears.mute(3600)
-        try:
-            speaker.play(voice.pieces(text))
-        except Exception as exc:  # a lost voice service or camera must not end the pet
-            log.warning("could not speak: %s", type(exc).__name__)
-        finally:
-            ears.mute(ECHO_SECONDS)
-
-    head.wiggle()
+    transcriber = Transcriber(args.device)
+    shake = Shake(args.live, camera.id, lambda: head.still() and not shared.disturbed(camera.id))  # tells a real touch from a clap or a voice
+    known = faces.Faces(shake.photo, faces.Eyes() if faces.ready() else None)
+    if known.works:
+        known.watch()
+    else:
+        log.info("it cannot recognise faces: run `python -m pet.faces` once")
+    pet = Pet(head=head, speaker=Speaker(camera.source), brain=Brain(keys["DEEPSEEK_API_KEY"]),
+              ears=Ears(camera.source, lambda: shared.private(camera.id)), transcriber=transcriber,
+              follower=Follower(head, see, shake.picture,
+                                lambda: shared.may_move(camera.id) and shared.tracking(camera.id) != "off"),
+              may_move=lambda: shared.may_move(camera.id), tracking=lambda: shared.tracking(camera.id),
+              shake=shake, see=see, live=settings.Live(), faces=known, voices=Voices())
+    # The fixed lines for a tap and for waking up are synthesised once, in the background, so they
+    # can be said the very moment they are needed instead of waiting for the voice service.
+    threading.Thread(target=voice.preload, args=(OUCH + WOKEN + NOTICE["bn"] + NOTICE["en"],), daemon=True).start()
+    if args.status_port:
+        status.serve(pet.state, args.status_port)
+    if shared.may_move(camera.id):
+        head.wiggle()
     log.info('awake: say "Bumble Q" to talk')
-    presence, awake_until = Presence(), 0.0
-    asleep = False  # told to be quiet: nothing but its name wakes it
-    for phrase in ears.phrases():
-        if phrase is None:
-            arrived = presence.arrived(bool(see()["people"]), time.monotonic())
-            if arrived and not asleep and time.monotonic() > awake_until:
-                follower.follow(15)
-                say(INTRO)
-            continue
-        if phrase is TAP:
-            if not asleep and shake.felt():
-                say(random.choice([line for line in OUCH if line != last_said]))
-            elif not asleep:
-                log.info("a knock, but the picture did not move: ignored")
-            continue
-        text = transcriber.text(phrase)
-        if not text:
-            continue
-        if echo(text, last_said):
-            log.info("(heard itself)")
-            continue
-        if time.monotonic() > awake_until and not called(text):
-            log.info("(not for me: %s)", text)  # what it heard when nobody called it
-            continue
-        who = voices.who(phrase, text)  # only of what is said to it, never of other talk in the room
-        log.info("%s: %s", who, text)
-        if wants_quiet(text):  # it wakes again at "Bumble Q"
-            say(BYE[voice.language(text)])
-            awake_until, asleep = 0.0, True
-            follower.follow(0)
-            continue
-        asleep = False
-        action = commands.command(text)  # a head turn it was asked for, if any
-        if action is not None:
-            follower.halt()  # it must stand still, or the follow would undo the asked turn
-            try:
-                did, kind = commands.perform(action, head, see()["people"])
-            except (OSError, RuntimeError) as exc:
-                log.warning("could not turn the head: %s", type(exc).__name__)
-                did, kind = "You tried to turn your head, but it did not move.", "failed"
-            log.info("moved: %s", did)
-            # Fixed words, chosen after the move really happened: the language model cannot
-            # claim a turn that did not happen.
-            answer = commands.spoken(kind, voice.language(text))
-            brain.remember(text, answer, who)
-        else:
-            follower.follow(120)  # while thinking and speaking; shortened below
-            try:
-                answer = brain.reply(text, see()["objects"], who=who)
-            except (urllib.error.URLError, OSError, KeyError, ValueError) as exc:
-                code = getattr(exc, "code", None)
-                log.warning("DeepSeek did not answer: %s", {401: "the API key was refused", 402: "the account has no credit"}
-                            .get(code, code or type(exc).__name__))
-                answer = SORRY
-                brain.remember(text, answer, who)  # the word played still counts
-        say(answer)
-        awake_until = time.monotonic() + AWAKE_SECONDS
-        follower.follow(0 if action is not None else AWAKE_SECONDS)
+    pet.run()
     return 0
 
 

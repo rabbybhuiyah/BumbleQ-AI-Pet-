@@ -21,7 +21,7 @@ await page.fill("#email", "demo@retail-vision.dev");
 await page.fill("#password", "wrong-password");
 await page.click("button.primary");
 await page.waitForSelector(".err");
-check((await page.textContent(".err")).includes("Wrong email or password"), "wrong password is rejected with a message");
+check((await page.textContent(".err")).includes("Wrong username or password"), "wrong password is rejected with a message");
 
 await page.fill("#password", "demo-password");
 await page.click("button.primary");
