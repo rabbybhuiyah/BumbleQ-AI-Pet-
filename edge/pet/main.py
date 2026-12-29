@@ -44,9 +44,9 @@ POLITE_SECONDS = 12.0  # it says nothing by itself this soon after anyone nearby
 INTRO = {"en": "Buzz buzz, Bumble Q is here! I am your little robot pet. Say Bumble Q when you want to talk to me.",
          "bn": "বাজ বাজ, বাম্বল কিউ হাজির! আমি তোমার ছোট্ট রোবট পোষ্য। আমার সাথে কথা বলতে চাইলে বাম্বল কিউ বলো।"}
 BYE = {"en": "Okay, nap time!", "bn": "আচ্ছা, আমি চুপ করলাম!"}
-OUCH = ("আহ, ব্যথা লাগছে!", "এই, আমার মাথায় টোকা দিলে কে?", "হি হি, সুড়সুড়ি লাগছে!", "উফ! আস্তে, আমি তো ছোট্ট!",
-        "আরে আরে, মাথাটা ঘুরছে!")
-WOKEN = ("উম্‌ম... কে ডাকে? আমি তো ঘুমাচ্ছিলাম!", "আআ... ঘুমটা ভেঙে গেল! কে টোকা দিলে?")
+OUCH = ("Ouch, that hurt!", "Hey, who tapped my head?", "Hee hee, that tickles!", "Oof! Easy, I am only little!",
+        "Whoa whoa, my head is spinning!")
+WOKEN = ("Mmm... who is calling me? I was asleep!", "Aaah... my sleep is broken! Who tapped me?")
 # Just its name was called: said at once from lines kept ready (no think, no wait), then it listens.
 NOTICE = {"en": ("Yes? I am listening!", "Hm? What is it?", "Yes yes, I am here!"),
           "bn": ("হ্যাঁ? বলো!", "উঁহুঁ? কী বলবে?", "হ্যাঁ হ্যাঁ, আমি এখানেই আছি!")}
@@ -98,7 +98,8 @@ class Pet:
         self.unfinished = ""  # words it held back an answer to, because they went on
         self.held_at = 0.0
         self.person_at = head.panned  # which way it looked when it last saw someone
-        self.chat_at, self.unanswered, self.language, self.voices_at = 0.0, 0, "bn", float("-inf")
+        # It understands Bangla and English but always speaks English, so its own language is fixed.
+        self.chat_at, self.unanswered, self.language, self.voices_at = 0.0, 0, "en", float("-inf")
         self._apply_settings()
         self._plan_chat(now)
 
@@ -254,13 +255,13 @@ class Pet:
         if named and wants_quiet(text):  # it wakes again when its name is called
             self.mood.rest(time.monotonic())
             self.follower.follow(0)
-            self.say(BYE[voice.language(text)], "yawn")
+            self.say(BYE["en"], "yawn")
             self.awake_until = 0.0
             return
         if named and only_name(text):
             # Called by name and nothing else: it notices at once, in its own voice, and listens on.
             self.mood.enjoyed(time.monotonic())
-            self.unanswered, self.language = 0, voice.language(text)
+            self.unanswered, self.language = 0, "en"
             self.follower.follow(AWAKE_SECONDS)
             self.say(random.choice(NOTICE[self.language]))
             return
@@ -278,7 +279,7 @@ class Pet:
                 self.awake_until = self.held_at + AWAKE_SECONDS
                 return
         self.mood.enjoyed(time.monotonic())
-        self.unanswered, self.language = 0, voice.language(text)
+        self.unanswered, self.language = 0, "en"
         if action is not None:
             answer = self._move(action, text)
         self.say(answer)
@@ -336,11 +337,11 @@ class Pet:
         if dropped:
             log.info("forgot or corrected: %d", dropped)
         if face:
-            self._face(face, voice.language(text))
+            self._face(face, "en")
 
     def _move(self, action: str, text: str) -> str:
         self.follower.halt()  # it must stand still, or the follow would undo the asked turn
-        lang = voice.language(text)
+        lang = "en"
         try:
             if action == "me" and not self.shake.sees():
                 did, kind = "Your eyes are not working, so you could not look for the person.", "blind"
@@ -369,7 +370,7 @@ class Pet:
         """The answer, once its first sentence is there; None if there is nothing to say."""
         self.follower.follow(120)  # while thinking and speaking; shortened afterwards
         seen = self.see()
-        lang = voice.language(text)  # it answers in the language it was spoken to in
+        lang = "en"  # it understands Bangla, but it always answers in English
         try:
             answer = self.brain.talk(text, seen["objects"], mood=feeling, where=where(seen["people"]),
                                     language=LANGUAGES[lang], named=named, eyes_work=self.shake.sees(), who=self._faces_note())

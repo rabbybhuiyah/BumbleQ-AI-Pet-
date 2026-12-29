@@ -217,7 +217,7 @@ def test_an_arrival_makes_it_alert_and_it_says_hello(body):
     clock[0] += 1
     pet.look_around()
     assert pet.mood.name == ALERT and ("follow", 15) in fake.did
-    assert spoken(fake)[1][0] == "বাজ বাজ, বাম্বল কিউ হাজির!"  # the first sentence of INTRO
+    assert spoken(fake)[1][0] == "Buzz buzz, Bumble Q is here!"  # the first sentence of INTRO
 
 
 def test_told_to_be_quiet_it_stays_quiet_and_still(body):
@@ -276,7 +276,7 @@ def test_talk_without_its_name_still_reaches_its_brain(body):
     pet, fake, clock = body
     clock[0] += 500  # long after anything was said
     pet.heard("আমি আজ অনেক খুশি")
-    assert fake.asked is not None and not fake.asked["named"] and fake.asked["language"] == "Bangla"
+    assert fake.asked is not None and not fake.asked["named"] and fake.asked["language"] == "English"
     assert spoken(fake)  # said as it was, with nobody calling its name: its brain answered anyway
 
 
@@ -342,7 +342,7 @@ def test_starts_chats_with_someone_there_but_does_not_nag(body):
     assert len(remarks()) == main.UNANSWERED
     pet.heard("বাম্বল কিউ, কেমন আছো?")
     quiet_minutes(pet, clock, 3)
-    assert remarks()[-1] == ("remark", "Bangla") and len(remarks()) > main.UNANSWERED
+    assert remarks()[-1] == ("remark", "English") and len(remarks()) > main.UNANSWERED
 
 
 def test_does_not_start_a_chat_over_a_conversation_or_when_told_not_to(body, tmp_path):
@@ -411,10 +411,10 @@ def test_a_greeting_opens_a_conversation_window(body):
     assert pet.awake_until > clock[0]  # and answers the reply without needing its name again
 
 
-def test_answers_english_to_english_and_bangla_to_bangla(body):
+def test_always_answers_in_english_even_when_spoken_to_in_bangla(body):
     pet, fake, clock = body
     pet.heard("Bumble Q, how are you?")
     assert fake.asked["language"] == "English"
-    pet.heard("Bumble Q, তুমি কেমন আছো?")
-    assert fake.asked["language"] == "Bangla"
-    assert voice.language("Hello") == "en" and voice.language("তুমি কেমন আছো?") == "bn"
+    pet.heard("বাম্বল কিউ, তুমি কেমন আছো?")
+    assert fake.asked["language"] == "English"  # understood Bangla, still answers in English
+    assert voice.language("Hello") == "en" and voice.language("তুমি কেমন আছো?") == "bn"  # speech is still read as Bangla

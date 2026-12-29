@@ -149,7 +149,7 @@ def test_greets_friends_by_name_once_and_others_with_an_introduction(body):  # n
     for _ in range(20):
         clock[0] += 1
         pet.look_around()
-    assert said().count("রাব্বি আর ডক্টর") == 1 and "রোবট পোষ্য" not in said()
+    assert said().count("Rabby and Doctor") == 1 and "little robot pet" not in said()
     pet.heard("Bumble Q, who am I?")
     assert fake.asked["who"] == "Faces you recognise now: Rabby (রাব্বি), Doctor (ডক্টর); faces you do not know: 1"
 
@@ -162,8 +162,8 @@ def test_calls_out_to_a_new_person_and_invites_them_to_talk(body):  # noqa: F811
         clock[0] += 1
         pet.look_around()
     said = " ".join(p[0] for p in spoken(fake) if isinstance(p, tuple))
-    assert main.STRANGER["bn"] in said and "তোমার নাম কী" in said  # called out, invited to talk
-    assert "রোবট পোষ্য" not in said  # the plain introduction is for when nobody's face is readable
+    assert main.STRANGER["en"] in said and "what's your name" in said  # called out, invited to talk
+    assert "little robot pet" not in said  # the plain introduction is for when nobody's face is readable
 
 
 def test_a_friend_is_called_by_name_not_introduced(body):  # noqa: F811
@@ -175,12 +175,12 @@ def test_a_friend_is_called_by_name_not_introduced(body):  # noqa: F811
         clock[0] += 1
         pet.look_around()
     said = " ".join(p[0] for p in spoken(fake) if isinstance(p, tuple))
-    assert "রাব্বি" in said and main.STRANGER["bn"] not in said and "রোবট পোষ্য" not in said
+    assert "Rabby" in said and main.STRANGER["en"] not in said and "little robot pet" not in said
 
 
 @pytest.mark.parametrize("how, wish, words, expected", [
     ("learned", {"name": "Mitu", "bangla": "মিতু"}, "remember her face", "Click! Mitu's face"),
-    ("many", {"name": "Mitu", "bangla": "মিতু"}, "ওর মুখটা মনে রাখো", "শুধু মিতু সামনে থাকো"),
+    ("many", {"name": "Mitu", "bangla": "মিতু"}, "ওর মুখটা মনে রাখো", "Only Mitu, please"),
     ("Rabby", {"name": "Mitu", "bangla": ""}, "remember her face", "I know this face as Rabby!"),
     ("", {"forget": "Mitu"}, "forget her face", "I forgot Mitu's face"),
     ("", {"forget": "Bob"}, "forget his face", "I never learned Bob's face"),
