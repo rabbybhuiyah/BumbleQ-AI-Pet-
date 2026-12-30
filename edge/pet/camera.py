@@ -13,7 +13,7 @@ import struct
 import threading
 import time
 import urllib.request
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from urllib.parse import unquote, urlsplit
 from xml.sax.saxutils import escape
 
@@ -54,8 +54,10 @@ class Speaker:
         self._user, self._password = unquote(u.username or ""), unquote(u.password or "")
         self._url = f"rtsp://{u.hostname}:{u.port or 554}{u.path}" + (f"?{u.query}" if u.query else "")
 
-    def play(self, pieces: Iterable[np.ndarray], stop: threading.Event | None = None) -> None:
-        """Plays each piece as soon as it is ready, over one connection."""
+    def play(self, pieces: Iterable[np.ndarray], stop: threading.Event | None = None,
+             ended: Callable[[], None] = lambda: None) -> None:
+        """Plays each piece as soon as it is ready, over one connection. Calls `ended` when the last sound has
+        been sent, which can be long after the last piece was ready."""
         with speaker_turn(), socket.create_connection(self._addr, 5) as sock:
             sock.settimeout(5)
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)  # tiny RTP packets must not wait for ACKs
@@ -70,12 +72,13 @@ class Speaker:
             session = f"Session: {re.search(r'Session: *([^;\s]+)', reply, re.I)[1]}\r\n"
             rtsp.request("PLAY", self._url, _BACKCHANNEL + session + "Range: npt=0.000-\r\n")
             try:
-                self._send(sock, pieces, stop)
+                self._send(sock, pieces, stop, ended)
             finally:  # also when the voice fails halfway, or the camera may keep its speaker taken
                 rtsp.send("TEARDOWN", self._url, _BACKCHANNEL + session)
 
     @staticmethod
-    def _send(sock: socket.socket, pieces: Iterable[np.ndarray], stop: threading.Event | None) -> None:
+    def _send(sock: socket.socket, pieces: Iterable[np.ndarray], stop: threading.Event | None,
+              ended: Callable[[], None] = lambda: None) -> None:
         """Streams the audio over the RTSP connection: one 20 ms packet every tick, never a gap.
 
         The voice arrives slower than the speaker plays it (the first sentence takes a moment; a
@@ -99,6 +102,7 @@ class Speaker:
         threading.Thread(target=fetch, daemon=True).start()
         quiet = b"\xff" * PACKET  # mu-law silence
         pending = bytearray()
+        told = False
         ending, tail = False, int(TAIL_SECONDS * SPEAKER_RATE)  # tail: silence samples still to send
         clock = time.monotonic()
         while True:
@@ -115,6 +119,9 @@ class Speaker:
                     raise item
                 else:
                     pending += mulaw(np.concatenate((item, np.zeros(-len(item) % PACKET, np.int16))))
+            if ending and not pending and not told:
+                told = True
+                ended()
             if len(pending) >= PACKET:
                 data, pending = bytes(pending[:PACKET]), pending[PACKET:]
             elif ending and pending:

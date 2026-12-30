@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import json
 import logging
 import os
 import queue
@@ -21,6 +22,9 @@ import urllib.error
 from collections import deque
 from collections.abc import Iterable, Iterator
 from itertools import chain
+from pathlib import Path
+
+import numpy as np
 
 from agent.control import Guard
 from agent.uplink import Uplink
@@ -28,7 +32,7 @@ from agent.uplink import Uplink
 from . import commands, config, faces, idle, settings, status, voice
 from .brain import Brain
 from .camera import Head, Speaker
-from .ears import TAP, Ears, Loudness, Transcriber, called, comforting, echo, only_name, scolding, wants_quiet
+from .ears import RATE, TAP, Ears, Loudness, Transcriber, called, comforting, echo, only_name, scolding, wants_quiet
 from .follow import Follower, Presence, look, step
 from .shared import Shared
 from .mood import HURT, SLEEPY, Mood
@@ -43,6 +47,7 @@ AWAKE_SECONDS = 45.0  # after a reply, how long it keeps listening without its n
 # The camera turns its microphone off while its speaker plays, about this long after the last sound was
 # sent. What still comes back is caught by echo().
 ECHO_SECONDS = 0.9
+MEASURED = Path(__file__).resolve().parents[1] / "camera-measured.json"  # written by `python -m pet.measure`
 HELD_SECONDS = 2.0  # how long it waits for the rest of a sentence
 UNANSWERED = 3  # after this many remarks without an answer it waits until someone talks to it
 POLITE_SECONDS = 12.0  # it says nothing by itself this soon after anyone nearby spoke
@@ -92,6 +97,15 @@ SORRY = {"en": "Oops, my brain got a little fuzzy. Can you say that again?",
 
 
 
+def echo_seconds() -> float:
+    """How long after its last sound the pet stays deaf: as measured on this camera, if it was."""
+    try:
+        seconds = json.loads(MEASURED.read_text(encoding="utf-8"))["echo_seconds"]
+        return float(seconds) if type(seconds) in (int, float) and 0.3 <= seconds <= 4 else ECHO_SECONDS
+    except (OSError, ValueError, KeyError, TypeError):
+        return ECHO_SECONDS
+
+
 class Pet:
     """Everything Bumble Q does with what it hears, sees and feels."""
 
@@ -108,6 +122,8 @@ class Pet:
         self.greet_by: float | None = None  # someone arrived, and by then it introduces itself
         self.news: queue.SimpleQueue[str] = queue.SimpleQueue()  # to say at the next quiet moment
         self.last_said, self.awake_until, self.people = "", 0.0, 0
+        self.quiet_since = float("-inf")  # when its last sound ended
+        self.echo_seconds = echo_seconds()
         self.saw_before = True
         self.unfinished = ""  # words it held back an answer to, because they went on
         self.unfinished_voice = ""  # and who said them
@@ -188,19 +204,19 @@ class Pet:
                 log.info("Bumble Q (%s): %s", self.mood.name, sentence)
                 yield sentence
 
-        def spoken() -> Iterator:
-            self.ears.listen(after=ECHO_SECONDS)  # the last sound is on its way, the silence after it need not be waited for
-            yield from ()
+        def ended() -> None:  # its last sound is out; the silence after it need not be waited for
+            self.quiet_since = time.monotonic()
+            self.ears.listen(after=self.echo_seconds)
 
         style = self.mood.style
         self.ears.deafen()
         before, self.doing = self.doing, "speaking"
         try:
             first = [sound(noise)] if noise and self.live.now.sounds else []
-            self.speaker.play(chain(first, voice.pieces(sentences(), style.rate, style.pitch), spoken()))
+            self.speaker.play(chain(first, voice.pieces(sentences(), style.rate, style.pitch)), ended=ended)
         except Exception as exc:  # a lost voice service or camera must not end the pet
             log.warning("could not speak: %s", type(exc).__name__)
-            self.ears.listen(after=ECHO_SECONDS)
+            ended()
         finally:
             self.doing = before
             if self.last_said:
@@ -299,15 +315,24 @@ class Pet:
         threading.Thread(target=self.head.wiggle, daemon=True).start()  # moves while it speaks
         self.say(random.choice([line for line in lines if line != self.last_said]), "touch")
 
+    def _since_he_spoke(self, phrase) -> float:
+        """Seconds from the end of its own last sound to the beginning of this phrase."""
+        long = len(phrase) / RATE if isinstance(phrase, np.ndarray) else 0.0
+        return time.monotonic() - long - self.quiet_since
+
     def heard(self, phrase) -> None:
+        since, turning = self._since_he_spoke(phrase), not self.head.still()
         text = self.transcriber.text(phrase)
         if not text:
             return
-        if echo(text, self.last_said):
-            log.info("(heard itself)")
+        if echo(text, self.last_said, since):
+            log.info("(heard itself, %.1f s after it stopped: %s)", since, text)
+            return
+        shouted = self.loudness.shouted(phrase)
+        if self.loudness.faint() and not called(text) and (turning or len(text.split()) == 1):
+            log.info("(too faint to be sure, %s: %s)", "its head was turning" if turning else "one word", text)
             return
         self.voices_at = time.monotonic()
-        shouted = self.loudness.shouted(phrase)
         waited = bool(self.unfinished)  # only once, or a noisy room would silence it
         named = called(text) or called(self.unfinished)
         awake = time.monotonic() <= self.awake_until
@@ -579,7 +604,7 @@ def main() -> int:
     else:
         log.info("it cannot recognise faces: run `python -m pet.faces` once")
     pet = Pet(head=head, speaker=Speaker(camera.source), brain=Brain(keys["DEEPSEEK_API_KEY"]),
-              ears=Ears(camera.source, lambda: shared.private(camera.id)), transcriber=transcriber,
+              ears=Ears(camera.source, lambda: shared.private(camera.id), keys.get("PET_MIC", "")), transcriber=transcriber,
               follower=Follower(head, see, shake.picture,
                                 lambda: shared.may_move(camera.id) and shared.tracking(camera.id) != "off"),
               may_move=lambda: shared.may_move(camera.id), tracking=lambda: shared.tracking(camera.id),

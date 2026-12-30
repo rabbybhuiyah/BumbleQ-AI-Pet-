@@ -137,7 +137,9 @@ class Fake:
     def turn(self, *turn): self.did.append(("turn", *turn))
     def wiggle(self): self.did.append("wiggle")
     def still(self): return self.is_still
-    def play(self, pieces, stop=None): self.did.append(("play", list(pieces)))
+    def play(self, pieces, stop=None, ended=lambda: None):
+        self.did.append(("play", list(pieces)))
+        ended()
     def deafen(self): pass
     def listen(self, after=0): pass
     def voice_now(self): return self.talking
