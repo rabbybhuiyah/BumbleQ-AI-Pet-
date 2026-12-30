@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pet import ears, idle, main, settings, sight, sounds, status, voice
+from pet import ears, idle, main, phone, settings, sight, sounds, status, voice
 from pet.camera import SPEAKER_RATE, Head
 from pet.ears import TAP
 from pet.mood import ALERT, ALERT_SECONDS, CURIOUS, HAPPY, HURT, SLEEPY, STYLES, Mood
@@ -63,7 +63,7 @@ def test_idle_waits_longer_when_sleepy_and_keeps_people_in_view():
 def test_sounds_are_short_clean_and_different():
     made = {name: sounds.sound(name) for name in sounds.SOUNDS}
     for pcm in made.values():
-        assert pcm.dtype == np.int16 and 0.2 < len(pcm) / 8000 < 1 and pcm[0] == pcm[-1] == 0
+        assert pcm.dtype == np.int16 and 0.2 < len(pcm) / 8000 < 1.1 and pcm[0] == pcm[-1] == 0
         assert abs(pcm).max() > 5000
     assert len({pcm.tobytes() for pcm in made.values()}) == len(made)
 
@@ -138,7 +138,7 @@ class Fake:
     def glide(self, pan, tilt=0.0, seconds=0.3, over=1.2): self.did.append(("turn", pan, tilt, seconds))
     def end(self): return 0
     def wiggle(self): self.did.append("wiggle")
-    def still(self): return self.is_still
+    def still(self, ago=0): return self.is_still
     def play(self, pieces, stop=None, ended=lambda: None):
         self.did.append(("play", list(pieces)))
         ended()
@@ -148,7 +148,7 @@ class Fake:
     def follow(self, seconds): self.did.append(("follow", seconds))
     def halt(self): self.did.append("halt")
     def following(self): return False
-    def felt(self, enough): return self.strength >= enough, 0.0, self.strength
+    def felt(self, enough, ago=0): return self.strength >= enough, 0.0, self.strength
     def sees(self): return self.has_picture
     def picture(self): return "before"
     def turned(self, before): return True
@@ -194,9 +194,9 @@ def test_a_touch_makes_a_sound_a_movement_and_a_happy_pet(body):
     pet, fake, _ = body
     pet.touched()
     chirp, (words, rate, pitch), *_ = spoken(fake)
-    assert np.array_equal(chirp, sounds.sound("touch")) and words in " ".join(main.OUCH)
+    assert np.array_equal(chirp, sounds.sound("ring")) and words in " ".join(phone.EVERY)
     assert (rate, pitch) == (STYLES[HAPPY].rate, STYLES[HAPPY].pitch)
-    assert "wiggle" in fake.did and pet.mood.name == HAPPY
+    assert any(d[0] == "turn" for d in fake.did) and pet.mood.name == HAPPY
     assert pet.state()["light"] == STYLES[HAPPY].light
 
 
@@ -399,7 +399,7 @@ def test_taps_reach_the_pet(body):
     pet, fake, _ = body
     fake.phrases = lambda: iter([None, TAP, "Bumble Q, hello"])
     pet.run()
-    assert "wiggle" in fake.did and any(d[0] == "reply" for d in fake.did)
+    assert pet.taps == 1 and any(d[0] == "reply" for d in fake.did)
 
 
 def test_learns_from_what_it_is_told_but_not_from_side_talk_or_turns(body):

@@ -169,11 +169,11 @@ def test_a_second_microphone_hears_words_while_the_camera_still_feels_taps(monke
     monkeypatch.setattr(ears.threading.Thread, "start", lambda self: started.append(self._args))
     e = ears.Ears("rtsp://camera", mic="tcp://pi:9000")
     assert started == [(), (True,)]
-    for level in [0.003] * 6 + [0.5] + [0.003] * 6:
+    for level in [0.003] * 6 + [0.5] + [0.003] * 20:
         e._knocked(np.full(1024, level, np.float32))
     e._heard(np.full(1024, 0.5, np.float32))
     hears = e.phrases()
-    assert next(hears) == ears.TAP
+    assert next(hears).count == 1
     while not e._knocks.empty():
         e._knocks.get()
     e.deafen()

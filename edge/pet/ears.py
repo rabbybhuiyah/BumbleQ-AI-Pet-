@@ -12,12 +12,22 @@ from collections import deque
 from collections.abc import Callable, Iterator
 from difflib import SequenceMatcher
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 
 log = logging.getLogger("ears")
 RATE = 16000
-TAP = "tap"
+GATHER = 0.7  # seconds of listening after a tap for the next one
+
+
+class Tapped(NamedTuple):
+    """Taps on the head in quick succession."""
+    count: int
+    ago: float = 0.0  # seconds since the first of them
+
+
+TAP = Tapped(1)
 VOICE = 0.02  # loudness of someone speaking near the camera
 WHISPER = "dropbox-dash/faster-whisper-large-v3-turbo"  # English, and telling the languages apart
 BANGLA = "OmiKhan/bangla-asr-whisper-medium-ct2"
@@ -275,6 +285,7 @@ class Ears:
         self._loud_since: float | None = None
         self._phrases, self._taps = Phrases(), Taps()
         self._deaf = (0.0, 0.0)  # from, until
+        self._run, self._run_for, self._since_tap = 0, 0.0, 0.0  # taps in a row, seconds since the first and the last
         threading.Thread(target=self._listen, daemon=True).start()
         if mic:
             threading.Thread(target=self._listen, args=(True,), daemon=True).start()
@@ -292,30 +303,44 @@ class Ears:
         since = self._loud_since
         return since is not None and time.monotonic() - since >= 0.25
 
-    def phrases(self) -> Iterator[np.ndarray | str | None]:
-        """Each phrase as it ends, TAP for a tap on the head, and None about once a second in between."""
+    def _count(self, block: np.ndarray | None) -> Tapped | None:
+        """Counts taps in the sound itself, so it does not matter how late it is looked at."""
+        seconds = 0.0 if block is None else len(block) / RATE
+        if block is None:
+            self._taps.reset()
+        elif self._taps.feed(block):
+            self._run += 1
+            self._run_for += seconds
+            self._since_tap = 0.0
+            return None
+        if not self._run:
+            return None
+        self._run_for, self._since_tap = self._run_for + seconds, self._since_tap + seconds
+        if block is not None and self._since_tap < GATHER:
+            return None
+        run, self._run = Tapped(self._run, self._run_for), 0
+        self._run_for = 0.0
+        return run
+
+    def phrases(self) -> Iterator[np.ndarray | Tapped | None]:
+        """Each phrase as it ends, Tapped for taps on the head once no more follow, and None about once a second in between."""
         tick = time.monotonic()
         while True:
             if time.monotonic() - tick >= 1.0:
                 tick = time.monotonic()
                 yield None
             while self._mic and not self._knocks.empty():
-                knock = self._knocks.get()
-                if knock is None:
-                    self._taps.reset()
-                elif self._taps.feed(knock):
-                    yield TAP
+                if (tapped := self._count(self._knocks.get())) is not None:
+                    yield tapped
             try:
                 block = self._blocks.get(timeout=1.0)
             except queue.Empty:
                 continue
+            if not self._mic and (tapped := self._count(block)) is not None:
+                yield tapped
             if block is None:
                 self._phrases.reset()
-                if not self._mic:
-                    self._taps.reset()
                 continue
-            if not self._mic and self._taps.feed(block):
-                yield TAP
             phrase = self._phrases.feed(block)
             if phrase is not None:
                 yield phrase

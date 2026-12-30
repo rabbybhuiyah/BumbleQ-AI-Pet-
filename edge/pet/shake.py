@@ -126,8 +126,8 @@ class Shake:
         shift, share, res = max(lately)
         return share, shift, res
 
-    def felt(self, enough: float, wait: float = LATE) -> tuple[bool, float, float]:
-        """Whether the camera shook around now, waiting for a late picture; and how strongly it did.
+    def felt(self, enough: float, wait: float = LATE, ago: float = 0.0) -> tuple[bool, float, float]:
+        """Whether the camera shook since that many seconds ago, waiting for a late picture; and how strongly it did.
 
         A real tap jolts the whole picture: it moves (shift >= enough) and, once that shift is undone,
         at most half of the changed picture is left over. A person walking or waving can nudge the
@@ -136,8 +136,8 @@ class Shake:
         start = time.monotonic()
         while True:
             waited = time.monotonic() - start
-            shook, share, shift, res = self._jolt(enough, WINDOW + waited)
-            if shook or waited >= wait:
+            shook, share, shift, res = self._jolt(enough, WINDOW + ago + waited)
+            if shook or waited + ago >= wait:
                 self.last = (share, shift, res)
                 return shook, share, shift
             time.sleep(0.03)

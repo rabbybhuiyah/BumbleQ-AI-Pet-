@@ -14,7 +14,7 @@ from . import settings
 
 LONGEST = 300  # letters
 WAITING = 3  # orders that may wait at once
-ORDERS = {"scold", "sorry", "tickle", "sleep", "wake"}  # these need no words
+ORDERS = {"scold", "sorry", "tickle", "sleep", "wake", "ring"}  # these need no words
 
 
 class Panel:
@@ -84,8 +84,10 @@ class Panel:
         elif what == "forget-face":
             if not pet.faces or not pet.faces.forget(_words(given)):
                 raise Refused(404, "I do not know that face.")
-        elif what in ORDERS or what in ("say", "ask", "move"):
+        elif what in ORDERS or what in ("say", "ask", "move", "tap"):
             words = "" if what in ORDERS else _words(given)
+            if what == "tap" and words not in ("1", "2", "3"):
+                raise Refused(422, "Tap me one, two or three times.")
             if what == "move":
                 if words not in MOVES:
                     raise Refused(422, "I do not know that move.")

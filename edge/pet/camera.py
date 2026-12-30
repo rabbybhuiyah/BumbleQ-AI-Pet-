@@ -257,9 +257,9 @@ class Head:
         except (OSError, RuntimeError):
             self._call("Stop", "<PanTilt>true</PanTilt><Zoom>true</Zoom>")
 
-    def still(self) -> bool:
-        """Whether the head has been at rest long enough that the picture is, too."""
-        return not self._turning.locked() and time.monotonic() - self._moved_at >= STILL_SECONDS
+    def still(self, ago: float = 0.0) -> bool:
+        """Whether the head has been at rest long enough that the picture is, too; and was so that many seconds ago."""
+        return not self._turning.locked() and time.monotonic() - self._moved_at >= STILL_SECONDS + ago
 
     def wiggle(self) -> None:
         """A happy little shake that ends where it began. Never fatal."""

@@ -30,14 +30,14 @@ import numpy as np
 from agent.control import Guard
 from agent.uplink import Uplink
 
-from . import commands, config, faces, idle, meet, settings, status, voice
+from . import commands, config, faces, idle, meet, phone, settings, status, voice
 from .brain import Brain
 from .memory import TALKS, Memory, Talks
 from .camera import Head, Speaker
-from .ears import RATE, TAP, Ears, Loudness, Transcriber, called, comforting, echo, only_name, scolding, wants_quiet
+from .ears import RATE, Ears, Tapped, Loudness, Transcriber, called, comforting, echo, only_name, scolding, wants_quiet
 from .follow import Follower, Presence, look, step
 from .shared import Shared
-from .mood import HURT, SLEEPY, Mood
+from .mood import ANNOYED, HURT, SLEEPY, Mood
 from .panel import Panel
 from .people import People
 from .shake import Shake
@@ -57,9 +57,8 @@ POLITE_SECONDS = 12.0  # it says nothing by itself this soon after anyone nearby
 INTRO = {"en": "Buzz buzz, Bumble Q is here! I am your little robot pet. Say Bumble Q when you want to talk to me.",
          "bn": "বাজ বাজ, বাম্বল কিউ হাজির! আমি তোমার ছোট্ট রোবট পোষ্য। আমার সাথে কথা বলতে চাইলে বাম্বল কিউ বলো।"}
 BYE = {"en": "Okay, nap time!", "bn": "আচ্ছা, আমি চুপ করলাম!"}
-OUCH = ("Ouch, that hurt!", "Hey, who tapped my head?", "Hee hee, that tickles!", "Oof! Easy, I am only little!",
-        "Whoa whoa, my head is spinning!")
-WOKEN = ("Mmm... who is calling me? I was asleep!", "Aaah... my sleep is broken! Who tapped me?")
+AWAY = (0.5, 0.0, 0.8)  # how far it turns away when it sulks: pan, tilt, seconds
+EAR = (0.0, 0.5, 0.35)  # and how it tilts its head, as if it held a phone
 # Just its name was called: said at once from lines kept ready (no think, no wait), then it listens.
 NOTICE = {"en": ("Yes? I am listening!", "Hm? What is it?", "Yes yes, I am here!"),
           "bn": ("হ্যাঁ? বলো!", "উঁহুঁ? কী বলবে?", "হ্যাঁ হ্যাঁ, আমি এখানেই আছি!")}
@@ -129,6 +128,7 @@ class Pet:
         self.mood, self.idle = Mood(now), idle.Idle(now)
         self.presence, self.novelty = Presence(), Novelty()
         self.voices = voices  # tells who is talking by their voice, if it can
+        self.phone, self.turned_away = phone.Phone(), 0  # which way it turned its back: -1, 1 or 0
         self.known = people  # one record for everyone who let it remember them
         self.meeting: meet.Meeting | None = None  # it is getting to know someone
         self.strange_since: float | None = None  # since when a face it does not know has been in view
@@ -162,8 +162,8 @@ class Pet:
         for phrase in self.ears.phrases():
             if phrase is None:
                 self.look_around()
-            elif phrase is TAP:
-                self.touched()
+            elif isinstance(phrase, Tapped):
+                self.touched(*phrase)
             else:
                 self.heard(phrase)
 
@@ -201,8 +201,10 @@ class Pet:
             self._hurt("Bad robot!")
         elif order == "sorry":
             self._cheer_up("I am sorry. You are a good robot.")
-        elif order == "tickle":
-            self._ouch()
+        elif order in ("tickle", "tap"):
+            self._rung(int(words or 1))
+        elif order == "ring":
+            self._rung(1, call=True)
         elif order == "sleep":
             self._answer("go to sleep", named=True, may_wait=False)
         elif order == "wake":
@@ -279,7 +281,7 @@ class Pet:
         mood.update(now)
         if mood.name != before:
             log.info("mood: %s", mood.name)
-        if mood.resting or not sees:
+        if mood.resting or not sees or mood.sulking:
             return
         if now <= self.awake_until:
             self._fidget(people)  # small tilts keep him alive between two sentences
@@ -293,7 +295,7 @@ class Pet:
         if friends or (self.greet_by is not None and now >= self.greet_by):
             self.greet_by, self.unanswered = None, 0
             self._met(now)
-            self.follower.follow(15)
+            self._follow(15)
             if friends:
                 self.say(self._hello(friends), "hello")  # someone it knows by name: call them by name
             elif self.faces and self.faces.works and self.faces.unasked():
@@ -305,7 +307,7 @@ class Pet:
             self._chat(seen)
         else:
             if people and self.tracking() == "always":
-                self.follower.follow(4)
+                self._follow(4)
             self._fidget(people)
 
     def _fidget(self, people: list) -> None:
@@ -317,7 +319,7 @@ class Pet:
         busy = now <= self.awake_until or self.follower.following()
         if step(people) is not None and not busy:  # someone is there, but not in the middle: look at them
             self.idle.busy(now)
-            self.follower.follow(4)
+            self._follow(4)
             return
         try:
             self.idle.play(self.idle.pick(self.mood.name, bool(people) or busy, self.follower.end()), self.head)
@@ -326,30 +328,65 @@ class Pet:
         finally:
             self.idle.busy(time.monotonic())  # the stillness counts from the end of the movement
 
-    def touched(self) -> None:
+    def _follow(self, seconds: float) -> None:
+        """Looks at people for a while, unless it has turned its back on them."""
+        self.follower.follow(0 if self.mood.sulking else seconds)
+
+    def touched(self, count: int = 1, ago: float = 0.0) -> None:
         if self.mood.resting:
             return
-        if not self.head.still():
+        if not self.head.still(ago):
             log.info("a knock while the head was turning: ignored")
             return
         if not self.shake.sees():
             log.info("a knock, but there is no picture to check it with: ignored")
             return
-        felt, share, shift = self.shake.felt(self.live.now.tap_shift)
+        felt, share, shift = self.shake.felt(self.live.now.tap_shift, ago=ago)
         leftover = getattr(self.shake, "last", (0.0, 0.0, 0.0))[2]
-        log.info("a knock %s: the picture moved %.2f, %.1f%% of it changed, %.1f%% left over after aligning",
-                 "felt" if felt else "ignored", shift, share * 100, leftover * 100)
+        log.info("%d knock(s) %s: the picture moved %.2f, %.1f%% of it changed, %.1f%% left over after aligning",
+                 count, "felt" if felt else "ignored", shift, share * 100, leftover * 100)
         if felt:
-            self._ouch()
+            self._rung(count)
 
-    def _ouch(self) -> None:
-        self.taps += 1
-        lines = WOKEN if self.mood.name == SLEEPY else OUCH
-        self.mood.enjoyed(time.monotonic())
+    def _rung(self, count: int, call: bool | None = None) -> None:
+        """Someone pressed the button on its head: it answers like a phone, or complains, see pet.phone."""
+        now = time.monotonic()
+        self.taps += count
         self.unanswered = 0
+        who = self._who()
+        name = who[0][0] if len(who) == 1 and not self.faces.strangers() else ""
+        reply = self.phone.tapped(count, now, self.mood.name == SLEEPY, self.mood.sulking, name, call)
+        log.info("rung %d time(s): %s", count, reply.kind)
         self.follower.halt()
-        threading.Thread(target=self.head.wiggle, daemon=True).start()  # moves while it speaks
-        self.say(random.choice([line for line in lines if line != self.last_said]), "touch")
+        if reply.kind == "complaint":
+            self.mood.annoyed(now, reply.grumpy)
+            self._move_while_speaking(lambda: commands.perform("shake", self.head, self.see))
+        elif reply.kind == "hang up":
+            was = self.mood.sulking
+            self.mood.annoyed(now, sulk=True)
+            if not was:
+                self.turned_away = 1 if self.follower.end() != 1 else -1  # not against the end of its reach
+                self._move_while_speaking(lambda: self.head.glide(AWAY[0] * self.turned_away, *AWAY[1:]))
+        elif reply.kind in ("answer", "call"):
+            self.mood.enjoyed(now)
+            self._move_while_speaking(lambda: self.head.glide(*EAR))
+        self.brain.remember("(someone pressed the button on your head)", reply.line)
+        self.say(reply.line, reply.noise)
+        if reply.kind in ("answer", "call"):
+            self._move_while_speaking(lambda: self.head.glide(EAR[0], -EAR[1], EAR[2]))
+            self._follow(AWAKE_SECONDS)
+        elif reply.kind == "voicemail":
+            self.awake_until = 0.0  # it sleeps on
+
+    def _move_while_speaking(self, move) -> None:
+        def run() -> None:
+            try:
+                move()
+            except (OSError, RuntimeError) as exc:
+                log.warning("could not turn the head: %s", type(exc).__name__)
+
+        if self.may_move():
+            threading.Thread(target=run, daemon=True).start()
 
     def _since_he_spoke(self, phrase) -> float:
         """Seconds from the end of its own last sound to the beginning of this phrase."""
@@ -387,7 +424,7 @@ class Pet:
         text, self.unfinished = f"{self.unfinished} {text}".strip(), ""
         if self._getting_to_know(text, voice) or ((named or awake) and self._forgetting(text, voice)):
             return
-        if (named or awake) and self._feelings(text, shouted, voice):
+        if (named or awake or self.mood.sulking) and self._feelings(text, shouted, voice):
             return
         # No wake word is needed: whatever is said near it goes to its brain, which answers what is
         # meant for it and passes on what is not. Saying "Bumble Q" makes that certain.
@@ -397,7 +434,7 @@ class Pet:
         """Cries when it is told off loudly, and cheers up when someone is kind again. False if it was neither."""
         if shouted and scolding(text):
             self._hurt(text, voice)
-        elif self.mood.name == HURT and comforting(text):
+        elif self.mood.name in (HURT, ANNOYED) and comforting(text):
             self._cheer_up(text, voice)
         else:
             return False
@@ -409,8 +446,13 @@ class Pet:
         self._feel(text, CRY, "cry", voice)
 
     def _cheer_up(self, text: str, voice: str = "") -> None:
+        rung = self.mood.name == ANNOYED
         self.mood.comforted(time.monotonic())
-        self._feel(text, COMFORTED, "hello", voice)
+        self.phone.calmed()
+        if self.turned_away:  # it looks at people again
+            back, self.turned_away = -self.turned_away, 0
+            self._move_while_speaking(lambda: self.head.glide(AWAY[0] * back, *AWAY[1:]))
+        self._feel(text, (self.phone.forgiven(),) if rung else COMFORTED, "hello", voice)
 
     def _feel(self, text: str, lines: tuple[str, ...], noise: str, voice: str) -> None:
         self._said(voice or "You", text)
@@ -418,7 +460,7 @@ class Pet:
         self.follower.halt()
         if noise == "cry" and self.may_move():
             threading.Thread(target=self.head.wiggle, daemon=True).start()  # shakes its head while it cries
-        answer = random.choice([line for line in lines if line != self.last_said])
+        answer = random.choice([line for line in lines if line != self.last_said] or lines)
         self.brain.remember(text, answer, voice)
         self.say(answer, noise)
         if noise == "cry" and wants_quiet(text):  # "shut up!" is still obeyed
@@ -426,13 +468,13 @@ class Pet:
             self.awake_until = 0.0
             return
         self.awake_until = time.monotonic() + AWAKE_SECONDS
-        self.follower.follow(AWAKE_SECONDS)
+        self._follow(AWAKE_SECONDS)
 
     def _answer(self, text: str, named: bool, may_wait: bool, voice: str = "") -> None:
         if named and wants_quiet(text):  # it wakes again when its name is called
             self._said(voice or "You", text)
             self.mood.rest(time.monotonic())
-            self.follower.follow(0)
+            self._follow(0)
             self.say(BYE["en"], "yawn")
             self.awake_until = 0.0
             return
@@ -441,7 +483,7 @@ class Pet:
             self._said(voice or "You", text)
             self.mood.enjoyed(time.monotonic())
             self.unanswered, self.language = 0, "en"
-            self.follower.follow(AWAKE_SECONDS)
+            self._follow(AWAKE_SECONDS)
             self.say(random.choice(NOTICE[self.language]))
             return
         feeling = self.mood.style.feeling  # as it was when it was spoken to
@@ -451,7 +493,7 @@ class Pet:
                 answer = self._think(text, feeling, named, voice)
             if answer is None:  # it keeps listening until its time is up, but does not join in
                 log.info("(not meant for me)")
-                self.follower.follow(0)
+                self._follow(0)
                 return
             if may_wait and self.ears.voice_now():
                 log.info("(they are still talking, so it waits)")
@@ -469,7 +511,7 @@ class Pet:
         self.mood.enjoyed(time.monotonic())
         self.awake_until = time.monotonic() + AWAKE_SECONDS
         # An asked turn must not be undone by looking back at the person, unless that was the wish.
-        self.follower.follow(0 if action not in (None, "me") else AWAKE_SECONDS)
+        self._follow(0 if action not in (None, "me") else AWAKE_SECONDS)
 
     def _wonders_who(self, now: float) -> bool:
         """Asks somebody new for their name, once a visit, when it is quiet. Whether it did."""
@@ -487,7 +529,7 @@ class Pet:
     def _ask_name(self, now: float) -> None:
         self.strange_since = None
         self.faces.ask_one()
-        self.follower.follow(30)  # turns to them
+        self._follow(30)  # turns to them
         self.unanswered = 0
         line = random.choice(meet.LINES["ask"])
         self.say(line, "hello")
@@ -597,7 +639,7 @@ class Pet:
         self.brain.remember(text, answer, voice)
         self.say(answer)
         self.awake_until = time.monotonic() + AWAKE_SECONDS
-        self.follower.follow(AWAKE_SECONDS)
+        self._follow(AWAKE_SECONDS)
 
     def _keep(self, voice: str, name: str) -> None:
         """Remembers someone who said yes."""
@@ -718,7 +760,7 @@ class Pet:
 
     def _think(self, text: str, feeling: str, named: bool, voice: str = "") -> Iterable[str] | None:
         """The answer, once its first sentence is there; None if there is nothing to say."""
-        self.follower.follow(120)  # while thinking and speaking; shortened afterwards
+        self._follow(120)  # while thinking and speaking; shortened afterwards
         seen = self.see()
         lang = "en"  # it understands Bangla, but it always answers in English
         present, alone = self._present(voice)
@@ -754,10 +796,10 @@ class Pet:
             return
         if self.ears.voice_now():
             return
-        self.follower.follow(60)
+        self._follow(60)
         self.say(chain([first], answer))
         self.awake_until = time.monotonic() + AWAKE_SECONDS
-        self.follower.follow(AWAKE_SECONDS)
+        self._follow(AWAKE_SECONDS)
 
     def _apply_settings(self) -> None:
         now = self.live.refresh()
@@ -825,7 +867,7 @@ def main() -> int:
               shake=shake, see=see, live=settings.Live(), faces=known, voices=Voices(known=people.voices()))
     # The fixed lines for a tap and for waking up are synthesised once, in the background, so they
     # can be said the very moment they are needed instead of waiting for the voice service.
-    threading.Thread(target=voice.preload, args=(OUCH + WOKEN + NOTICE["bn"] + NOTICE["en"],), daemon=True).start()
+    threading.Thread(target=voice.preload, args=(NOTICE["en"] + phone.EVERY,), daemon=True).start()
     if args.status_port:
         panel = Panel(pet, camera.id, Guard(args.api), lambda: shared.private(camera.id))
         status.serve(pet.state, args.status_port, panel)
