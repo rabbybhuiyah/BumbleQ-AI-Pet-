@@ -125,6 +125,8 @@ def echo(heard: str, said: str, since: float = float("inf")) -> bool:
     quickly ("yes", "stop", its name) always gets through.
     """
     words, own = _words(heard), _words(said)
+    if len(words) > 1 and words[0] in _QUICK and words[:2] not in [own[at:at + 2] for at in range(len(own))]:
+        return False  # "yes, you may" answers its question, even when it used all these words itself
     if (len(words) >= 3 and sum(w in set(own) for w in words) >= 0.7 * len(words)
             and any(SequenceMatcher(None, words[-1], w).ratio() >= 0.7 for w in own)):
         return True

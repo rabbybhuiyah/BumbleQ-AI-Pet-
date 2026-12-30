@@ -565,10 +565,10 @@ def test_a_passing_voice_does_not_push_out_a_named_player(monkeypatch):
     from pet import speakers
     monkeypatch.setattr(speakers, "MOST", 2)
     voices, clip = _voices(monkeypatch)
-    assert voices.who(clip([1, 0, 0, 0]), "My name is Claude") == "Voice 1, Claude"
+    assert voices.who(clip([1, 0, 0, 0]), "My name is Claude") == "Claude"
     voices.who(clip([0, 1, 0, 0]), "a video")
     voices.who(clip([0, 0, 1, 0]), "another video")
-    assert voices.who(clip([1, 0, 0, 0]), "turtle") == "Voice 1, Claude"
+    assert voices.who(clip([1, 0, 0, 0]), "turtle") == "Claude"
 
 
 def _voices(monkeypatch):
@@ -587,9 +587,9 @@ def _voices(monkeypatch):
 def test_tells_voices_apart_and_remembers_their_names(monkeypatch):
     voices, clip = _voices(monkeypatch)
     assert voices.who(clip([1, 0, 0]), "hello Bumble Q") == "Voice 1"
-    assert voices.who(clip([0, 1, 0]), "My name is Claude.") == "Voice 2, Claude"
+    assert voices.who(clip([0, 1, 0]), "My name is Claude.") == "Claude"
     assert voices.who(clip([1, 0.2, 0]), "elephant") == "Voice 1"
-    assert voices.who(clip([0.2, 1, 0], 0.6), "turtle") == "Voice 2, Claude"  # one word is enough once known
+    assert voices.who(clip([0.2, 1, 0], 0.6), "turtle") == "Claude"  # one word is enough once known
 
 
 def test_does_not_guess_an_unclear_voice(monkeypatch):

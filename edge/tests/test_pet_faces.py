@@ -129,9 +129,11 @@ def test_never_learns_a_face_nobody_spoke_of(tmp_path, before, words, allowed):
 class Known:
     works = knows_anyone = True
 
-    def __init__(self): self.names, self.how = [], "learned"
+    def __init__(self): self.names, self.how, self.asked = [], "learned", False
     def who(self): return self.names
     def strangers(self): return 1
+    def unasked(self): return 0 if self.asked or self.names else 1
+    def ask_one(self): self.asked = True
     def learn(self, name, bangla): return self.how
     def forget(self, name): return name == "Mitu"
 
@@ -162,7 +164,7 @@ def test_calls_out_to_a_new_person_and_invites_them_to_talk(body):  # noqa: F811
         clock[0] += 1
         pet.look_around()
     said = " ".join(p[0] for p in spoken(fake) if isinstance(p, tuple))
-    assert main.STRANGER["en"] in said and "what's your name" in said  # called out, invited to talk
+    assert said.count("What is your name?") == 1  # called out once, invited to talk
     assert "little robot pet" not in said  # the plain introduction is for when nobody's face is readable
 
 
@@ -175,7 +177,7 @@ def test_a_friend_is_called_by_name_not_introduced(body):  # noqa: F811
         clock[0] += 1
         pet.look_around()
     said = " ".join(p[0] for p in spoken(fake) if isinstance(p, tuple))
-    assert "Rabby" in said and main.STRANGER["en"] not in said and "little robot pet" not in said
+    assert "Rabby" in said and "What is your name?" not in said and "little robot pet" not in said
 
 
 @pytest.mark.parametrize("how, wish, words, expected", [

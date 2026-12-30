@@ -426,7 +426,7 @@ def test_always_answers_in_english_even_when_spoken_to_in_bangla(body):
 def voices(*labels):
     """Hears these voices, one for each phrase."""
     left = iter(labels)
-    return SimpleNamespace(who=lambda phrase, text: next(left))
+    return SimpleNamespace(named=lambda label: "Voice" not in label.split(",")[0], who=lambda phrase, text: next(left))
 
 
 def test_the_brain_hears_whose_voice_it_is(body):

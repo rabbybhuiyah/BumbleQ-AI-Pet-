@@ -29,7 +29,7 @@ import numpy as np
 from agent.control import Guard
 from agent.uplink import Uplink
 
-from . import commands, config, faces, idle, settings, status, voice
+from . import commands, config, faces, idle, meet, settings, status, voice
 from .brain import Brain
 from .camera import Head, Speaker
 from .ears import RATE, TAP, Ears, Loudness, Transcriber, called, comforting, echo, only_name, scolding, wants_quiet
@@ -37,6 +37,7 @@ from .follow import Follower, Presence, look, step
 from .shared import Shared
 from .mood import HURT, SLEEPY, Mood
 from .panel import Panel
+from .people import People
 from .shake import Shake
 from .sight import Novelty, where
 from .sounds import sound
@@ -74,9 +75,10 @@ GREET_AGAIN = 1800.0  # seconds until it greets the same person by name again
 FACE_SECONDS = 4.0  # how long it looks for a face it knows before it introduces itself
 HELLO = {"en": ("{}! It's you! I know that face!", "Buzz buzz! Hello {}, I was hoping it was you!", "Look who is here! Hi {}!"),
          "bn": ("আরে, {}! তোমাকে দেখেই চিনে ফেলেছি!", "{} এসেছে! কী মজা!", "এই যে {}! আমি তোমার কথাই ভাবছিলাম!")}
-# A face it does not know yet: call out to them and invite them to talk.
-STRANGER = {"en": "Ooh, who are you? I don't think I know you yet! Come and talk with me, what's your name?",
-            "bn": "আরে, তুমি কে? তোমাকে তো চিনি না! কাছে এসে আমার সাথে কথা বলো তো, তোমার নাম কী?"}
+STRANGE_SECONDS = 4.0  # how long an unknown face must stay in view before it asks who that is
+JOINED = 4  # times a voice must be heard with one known face alone in view before it counts as that person's
+MAY_VOICE = "{}, I know your face now! May I remember your voice too, so I know you in the dark?"
+VOICE_KEPT = {True: ("Yay! Now I know you by ear, {}!",), False: ("Okay, {}! I will only use my eyes, then.",)}
 FACE = {  # how learning a face went; fixed words, so they are always true
     "learned": {"en": "Click! {0}'s face is in my memory now. Next time I will say hello first!",
                 "bn": "ক্লিক! {0}-এর মুখটা এখন আমার মনে আছে। পরের বার আমিই আগে হ্যালো বলব!"},
@@ -109,7 +111,7 @@ def echo_seconds() -> float:
 class Pet:
     """Everything Bumble Q does with what it hears, sees and feels."""
 
-    def __init__(self, *, head, speaker, brain, ears, transcriber, follower, shake, see, live, faces=None, voices=None,
+    def __init__(self, *, head, speaker, brain, ears, transcriber, follower, shake, see, live, faces=None, voices=None, people=None,
                  may_move=lambda: True, tracking=lambda: "talking") -> None:
         self.may_move, self.tracking = may_move, tracking  # what the panel allows
         self.head, self.speaker, self.brain, self.ears = head, speaker, brain, ears
@@ -118,6 +120,12 @@ class Pet:
         self.mood, self.idle = Mood(now), idle.Idle(now)
         self.presence, self.novelty = Presence(), Novelty()
         self.voices = voices  # tells who is talking by their voice, if it can
+        self.known = people  # one record for everyone who let it remember them
+        self.meeting: meet.Meeting | None = None  # it is getting to know someone
+        self.strange_since: float | None = None  # since when a face it does not know has been in view
+        self.together: dict[str, dict[str, int]] = {}  # voice: how often it was heard with one known face alone in view
+        self.voice_asked: dict[str, float] = {}  # name: when it asked to remember their voice
+        self.may_voice: tuple[str, str, float] | None = None  # voice, name, until when it waits for the answer
         self.faces, self.greeted = faces, {}  # name: when it last greeted or talked with them
         self.greet_by: float | None = None  # someone arrived, and by then it introduces itself
         self.news: queue.SimpleQueue[str] = queue.SimpleQueue()  # to say at the next quiet moment
@@ -261,6 +269,9 @@ class Pet:
             log.info("mood: %s", mood.name)
         if mood.resting or now <= self.awake_until or not sees:
             return
+        if self._wonders_who(now):
+            self.greet_by = None
+            return
         if arrived:
             self.greet_by = now + (FACE_SECONDS if self.faces and self.faces.works else 0.0)
         friends = [f for f in self._who() if now - self.greeted.get(f[0], float("-inf")) >= GREET_AGAIN]
@@ -270,8 +281,8 @@ class Pet:
             self.follower.follow(15)
             if friends:
                 self.say(self._hello(friends), "hello")  # someone it knows by name: call them by name
-            elif self.faces and self.faces.works and self.faces.strangers():
-                self.say(STRANGER[self.language], "hello")  # a new face: call out, invite them to talk
+            elif self.faces and self.faces.works and self.faces.unasked():
+                self._ask_name(now)  # a new face: call out, invite them to talk
             else:
                 self.say(INTRO[self.language], "hello")
         elif people and mood.name != SLEEPY and self.live.now.chatty and self.unanswered < UNANSWERED \
@@ -340,6 +351,7 @@ class Pet:
             log.info("(resting, so it stays quiet: %s)", text)  # only its name wakes it again
             return
         voice = self.voices.who(phrase, text) if self.voices else ""
+        voice = self._join(voice)
         log.info("%s: %s", voice or "You", text)
         if self.unfinished:
             if UNSURE in (voice, self.unfinished_voice):  # most likely the same person going on
@@ -348,6 +360,8 @@ class Pet:
                 self.brain.remember(self.unfinished, voice=self.unfinished_voice)
                 self.unfinished = ""
         text, self.unfinished = f"{self.unfinished} {text}".strip(), ""
+        if self._getting_to_know(text, voice):
+            return
         if (named or awake) and self._feelings(text, shouted, voice):
             return
         # No wake word is needed: whatever is said near it goes to its brain, which answers what is
@@ -432,12 +446,117 @@ class Pet:
         # An asked turn must not be undone by looking back at the person, unless that was the wish.
         self.follower.follow(0 if action not in (None, "me") else AWAKE_SECONDS)
 
+    def _wonders_who(self, now: float) -> bool:
+        """Asks somebody new for their name, once a visit, when it is quiet. Whether it did."""
+        if not self.faces or not self.faces.works or not self.faces.unasked():
+            self.strange_since = None
+            return False
+        self.strange_since = self.strange_since or now
+        if now - self.strange_since < STRANGE_SECONDS or now - self.voices_at < POLITE_SECONDS or self.ears.voice_now():
+            return False
+        if [f for f in self._who() if now - self.greeted.get(f[0], float("-inf")) >= GREET_AGAIN]:
+            return False  # friends first
+        self._ask_name(now)
+        return True
+
+    def _ask_name(self, now: float) -> None:
+        self.strange_since = None
+        self.faces.ask_one()
+        self.follower.follow(30)  # turns to them
+        self.unanswered = 0
+        line = random.choice(meet.LINES["ask"])
+        self.say(line, "hello")
+        self.brain.remember("(a new person is here)", line)
+        self.meeting = meet.Meeting(time.monotonic())
+
+    def _getting_to_know(self, text: str, voice: str) -> bool:
+        """Takes answers to its own questions about who someone is. False if the words were something else."""
+        now = time.monotonic()
+        if self.may_voice:
+            whose, name, until = self.may_voice
+            answer = meet.said_yes(text) if now <= until and voice in (whose, UNSURE) else None
+            if now > until or answer is not None:
+                self.may_voice = None
+            if answer is not None:
+                if answer:
+                    self._keep_voice(whose, name)
+                self._reply(text, random.choice(VOICE_KEPT[answer]).format(name), voice)
+                return True
+        if self.meeting and self.meeting.over(now):
+            self.meeting = None
+        if not self.meeting or commands.command(text) or wants_quiet(text):
+            return False
+        unclear = voice in ("", UNSURE)
+        step = self.meeting.hears(text, voice, unclear, now)
+        name, whose = self.meeting.name, self.meeting.voice
+        if step is None:
+            return False
+        line, what = step
+        if what == "use" and self.voices and whose and not self.voices.named(whose):
+            self.voices.name(whose, name)
+            self.meeting.voice = name
+        self._reply(text, random.choice(meet.LINES[line]).format(name), voice)
+        if what in ("keep", "stop"):
+            self.meeting = None
+        elif self.meeting:  # its question took a while to say
+            self.meeting._until = time.monotonic() + meet.WAITS
+        if what == "keep":
+            threading.Thread(target=lambda: self._keep(whose, name), daemon=True).start()
+        return True
+
+    def _reply(self, text: str, answer: str, voice: str) -> None:
+        self._said(voice or "You", text)
+        self.mood.enjoyed(time.monotonic())
+        self.unanswered = 0
+        self.brain.remember(text, answer, voice)
+        self.say(answer)
+        self.awake_until = time.monotonic() + AWAKE_SECONDS
+        self.follower.follow(AWAKE_SECONDS)
+
+    def _keep(self, voice: str, name: str) -> None:
+        """Remembers someone who said yes."""
+        if self._face({"name": name, "bangla": ""}, "en") == "known":
+            return  # that face has another name already, so this voice may be somebody else's too
+        if voice:
+            self._keep_voice(voice, name)
+
+    def _keep_voice(self, label: str, name: str) -> None:
+        print_ = self.voices.name(label, name, keep=True) if self.voices else None
+        if print_ is not None and self.known:
+            self.known.keep_voice(name, print_)
+            log.info("it remembers the voice of %s", name)
+
+    def _join(self, voice: str) -> str:
+        """Gives a nameless voice the name of the face it belongs to, once it is sure: heard several times with that one
+        known face alone in view, and never with another."""
+        if not self.voices or voice in ("", UNSURE) or self.voices.named(voice) or self.meeting:
+            return voice
+        who = self._who()
+        if len(who) != 1 or self.faces.strangers() or self.people > 1:
+            return voice
+        seen = self.together.setdefault(voice, {})
+        name = who[0][0]
+        seen[name] = seen.get(name, 0) + 1
+        if len(seen) > 1 or seen[name] < JOINED or self.voices.named(name):
+            return voice
+        self.voices.name(voice, name)
+        log.info("%s is %s", voice, name)
+        now = time.monotonic()
+        if now - self.voice_asked.get(name, float("-inf")) >= GREET_AGAIN and self.known and name not in self.known.voices():
+            self.voice_asked[name] = now
+            self.news.put(MAY_VOICE.format(name))
+            self.may_voice = (name, name, now + 60.0)
+        return name
+
     def _who(self) -> list[tuple[str, str]]:
         """Whose faces it recognises right now, as (name, name in Bangla script)."""
         return self.faces.who() if self.faces and self.faces.works else []
 
     def _met(self, now: float) -> None:
-        self.greeted.update({name: now for name, _ in self._who()})
+        for name, bangla in self._who():
+            self.greeted[name] = now
+            if self.known:
+                self.known.met(name, bangla)
 
     def _hello(self, friends: list[tuple[str, str]]) -> str:
         names = [bangla if self.language == "bn" else name for name, bangla in friends]
@@ -452,7 +571,7 @@ class Pet:
         strangers = self.faces.strangers()
         return note + (f"; faces you do not know: {strangers}" if strangers else "")
 
-    def _face(self, wish: dict[str, str], lang: str) -> None:
+    def _face(self, wish: dict[str, str], lang: str) -> str:
         """Learns or forgets a face, and tells how it went at the next quiet moment."""
         name = wish.get("forget") or (wish["bangla"] if lang == "bn" and wish["bangla"] else wish["name"])
         if not self.faces or not self.faces.works:
@@ -465,8 +584,11 @@ class Pet:
                 how = "known"
             elif how == "learned":
                 self.greeted[wish["name"]] = time.monotonic()  # they have just met
+                if self.known:
+                    self.known.met(wish["name"], wish["bangla"])
         log.info("face of %s: %s", name, how)
         self.news.put(FACE[how][lang].format(name, other))
+        return how
 
     def _learn(self, text: str, voice: str = "") -> None:
         try:
@@ -603,12 +725,16 @@ def main() -> int:
         known.watch()
     else:
         log.info("it cannot recognise faces: run `python -m pet.faces` once")
-    pet = Pet(head=head, speaker=Speaker(camera.source), brain=Brain(keys["DEEPSEEK_API_KEY"]),
+    people = People()
+    for name, bangla in known.known():  # faces it learned before it kept records of people
+        if people.find(name) is None:
+            people.met(name, bangla)
+    pet = Pet(head=head, people=people, speaker=Speaker(camera.source), brain=Brain(keys["DEEPSEEK_API_KEY"]),
               ears=Ears(camera.source, lambda: shared.private(camera.id), keys.get("PET_MIC", "")), transcriber=transcriber,
               follower=Follower(head, see, shake.picture,
                                 lambda: shared.may_move(camera.id) and shared.tracking(camera.id) != "off"),
               may_move=lambda: shared.may_move(camera.id), tracking=lambda: shared.tracking(camera.id),
-              shake=shake, see=see, live=settings.Live(), faces=known, voices=Voices())
+              shake=shake, see=see, live=settings.Live(), faces=known, voices=Voices(known=people.voices()))
     # The fixed lines for a tap and for waking up are synthesised once, in the background, so they
     # can be said the very moment they are needed instead of waiting for the voice service.
     threading.Thread(target=voice.preload, args=(OUCH + WOKEN + NOTICE["bn"] + NOTICE["en"],), daemon=True).start()

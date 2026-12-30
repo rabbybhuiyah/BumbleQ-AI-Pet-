@@ -37,6 +37,8 @@ STEADY = 0.5  # likeness of those looks to each other
 ODD = 2  # looks that may differ, such as a blurred one; more, and it may be somebody else
 MOST = 15  # looks kept for each person
 FRESH = 4.0  # seconds a look counts
+VISIT_SECONDS = 3600.0  # it does not ask the same stranger again within this time
+ODDLY_ALIKE = 0.3  # likeness above which a stranger may be one it has asked already; rather not ask twice
 
 
 class Eyes:
@@ -70,6 +72,8 @@ class Faces:
         self._looks: deque[tuple[float, list[str]]] = deque(maxlen=3)  # when, names from the left, "" if unknown
         self._last: bytes | None = None
         self._learning = False
+        self._unknown: list[np.ndarray] = []  # the faces it did not know in its last look
+        self._asked: deque[tuple[float, np.ndarray]] = deque(maxlen=20)  # strangers it has asked for their name this visit
 
     @property
     def works(self) -> bool:
@@ -129,7 +133,9 @@ class Faces:
         """One look at who is there; about once a second is enough."""
         faces = self._see()
         if faces is not None:
-            self._looks.append((time.monotonic(), [self._name(numbers) for _, numbers in faces]))
+            names = [self._name(numbers) for _, numbers in faces]
+            self._unknown = [numbers for name, (_, numbers) in zip(names, faces) if not name]
+            self._looks.append((time.monotonic(), names))
 
     def who(self) -> list[tuple[str, str]]:
         """The people it is sure about, as (name, name in Bangla script): seen in two of its last three looks."""
@@ -144,6 +150,22 @@ class Faces:
         """How many faces it saw but does not know, in its last look."""
         looks = list(self._looks)
         return looks[-1][1].count("") if looks and time.monotonic() - looks[-1][0] <= FRESH else 0
+
+    def unasked(self) -> int:
+        """How many of the strangers in view it has not asked for their name during this visit."""
+        now = time.monotonic()
+        while self._asked and now - self._asked[0][0] > VISIT_SECONDS:
+            self._asked.popleft()
+        if not self.strangers():
+            return 0
+        return sum(all(float(face @ asked) < ODDLY_ALIKE for _, asked in self._asked) for face in self._unknown)
+
+    def ask_one(self) -> None:
+        """Notes that one of them is being asked now."""
+        for face in self._unknown:
+            if all(float(face @ asked) < ODDLY_ALIKE for _, asked in self._asked):
+                self._asked.append((time.monotonic(), face))
+                return
 
     def learn(self, name: str, bangla: str = "", seconds: float = 8.0) -> str:
         """Learns the one face in view. Returns "learned", "nobody", "many", "blurry" or, when the face

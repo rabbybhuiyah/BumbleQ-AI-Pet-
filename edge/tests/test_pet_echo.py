@@ -29,6 +29,8 @@ def test_short_words_count_as_leftovers_only_for_a_moment():
 
 def test_a_quick_answer_to_his_own_question_is_not_an_echo():
     assert not echo("Yes", "Yes yes, I am here!", since=0.2)
+    asked = "Nice to meet you! May I remember your face? If you are a kid, a grown-up has to say yes."
+    assert not echo("Yes, you may", asked, since=0.4) and echo("has to say yes", asked, since=0.4)
     assert not echo("Tea", "Do you like tea or coffee?", since=0.8)
     assert not echo("Coffee", "Do you like tea or coffee?", since=0.8)
     assert echo("like tea", "I also like tea", since=0.8)
