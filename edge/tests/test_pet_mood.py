@@ -152,16 +152,21 @@ class Fake:
     def turned(self, before): return True
     def moving(self): return self.is_moving
     def text(self, phrase): return phrase
-    def remember(self, heard, answer="", voice=""): self.kept.append((voice, heard, answer))
+    def remember(self, heard, answer="", voice="", present=()): self.kept.append((voice, heard, answer))
     def learn(self, text, voice=""): self.did.append(("learn", text)); return [], 0, self.wish
 
-    def remark(self, sees, mood, where, language, who=""):
+    def talk_ended(self): return False
+    def forget_lately(self): return []
+
+    def remark(self, sees, mood, where, language, who="", present=()):
         self.did.append(("remark", language))
         return iter(["Knock knock!"])
 
-    def talk(self, heard, sees, mood="", where="", language="", named=True, eyes_work=True, who="", voice=""):
+    def talk(self, heard, sees, mood="", where="", language="", named=True, eyes_work=True, who="", voice="",
+             present=(), alone=False):
         self.did.append(("reply", heard, mood, where))
-        self.asked = {"language": language, "named": named, "eyes_work": eyes_work, "who": who, "voice": voice}
+        self.asked = {"language": language, "named": named, "eyes_work": eyes_work, "who": who, "voice": voice,
+                      "present": list(present), "alone": alone}
         return iter([self.answer] if self.answer else [])
 
 

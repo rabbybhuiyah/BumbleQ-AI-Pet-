@@ -16,6 +16,7 @@ import logging
 import os
 import queue
 import random
+import re
 import threading
 import time
 import urllib.error
@@ -31,6 +32,7 @@ from agent.uplink import Uplink
 
 from . import commands, config, faces, idle, meet, settings, status, voice
 from .brain import Brain
+from .memory import TALKS, Memory, Talks
 from .camera import Head, Speaker
 from .ears import RATE, TAP, Ears, Loudness, Transcriber, called, comforting, echo, only_name, scolding, wants_quiet
 from .follow import Follower, Presence, look, step
@@ -77,6 +79,13 @@ HELLO = {"en": ("{}! It's you! I know that face!", "Buzz buzz! Hello {}, I was h
          "bn": ("আরে, {}! তোমাকে দেখেই চিনে ফেলেছি!", "{} এসেছে! কী মজা!", "এই যে {}! আমি তোমার কথাই ভাবছিলাম!")}
 STRANGE_SECONDS = 4.0  # how long an unknown face must stay in view before it asks who that is
 JOINED = 4  # times a voice must be heard with one known face alone in view before it counts as that person's
+# Asked by voice to forget. It is final, so it asks once more, and only does it for the person themselves.
+FORGET_ME = re.compile(r"\bforget (?:all |everything )?(?:you know )?(?:about )?me\b|\bforget who i am\b|আমাকে (?:একদম |পুরো )?ভুলে যা|আমার (?:সব|সবকিছু|সব কিছু) ভুলে যা", re.I)
+FORGET_THAT = re.compile(r"\bforget (?:that|it|this|what i (?:just )?(?:said|told you))\b(?! \w+ing)|^\W*(?:\S+ ){0,2}(?:এটা|ওটা|এইটা|সেটা) ভুলে যা", re.I)
+SURE = "Forget you, {}? Your name, your face, your voice and everything you told me? I cannot undo it. Are you sure?"
+GONE = "All gone. It was lovely to know you! Wait, who are you?"
+NOT_GONE = "Phew! I am keeping you, {}."
+WHO_ASKS = "I am not sure who you are, so I do not know whom to forget. Come close so I can see you, or ask on my dashboard page."
 MAY_VOICE = "{}, I know your face now! May I remember your voice too, so I know you in the dark?"
 VOICE_KEPT = {True: ("Yay! Now I know you by ear, {}!",), False: ("Okay, {}! I will only use my eyes, then.",)}
 FACE = {  # how learning a face went; fixed words, so they are always true
@@ -126,6 +135,7 @@ class Pet:
         self.together: dict[str, dict[str, int]] = {}  # voice: how often it was heard with one known face alone in view
         self.voice_asked: dict[str, float] = {}  # name: when it asked to remember their voice
         self.may_voice: tuple[str, str, float] | None = None  # voice, name, until when it waits for the answer
+        self.may_forget: tuple[str, str, float] | None = None  # voice, name, until when it waits for the answer
         self.faces, self.greeted = faces, {}  # name: when it last greeted or talked with them
         self.greet_by: float | None = None  # someone arrived, and by then it introduces itself
         self.news: queue.SimpleQueue[str] = queue.SimpleQueue()  # to say at the next quiet moment
@@ -249,6 +259,8 @@ class Pet:
             self.say(self.news.get())
             self.awake_until = time.monotonic() + AWAKE_SECONDS
             return
+        if self.brain.talk_ended():
+            threading.Thread(target=self._summarise, daemon=True).start()
         sees = self.shake.sees()
         if sees != self.saw_before:
             log.warning("the picture is back" if sees else "no picture from the camera")
@@ -360,7 +372,7 @@ class Pet:
                 self.brain.remember(self.unfinished, voice=self.unfinished_voice)
                 self.unfinished = ""
         text, self.unfinished = f"{self.unfinished} {text}".strip(), ""
-        if self._getting_to_know(text, voice):
+        if self._getting_to_know(text, voice) or ((named or awake) and self._forgetting(text, voice)):
             return
         if (named or awake) and self._feelings(text, shouted, voice):
             return
@@ -504,6 +516,67 @@ class Pet:
             threading.Thread(target=lambda: self._keep(whose, name), daemon=True).start()
         return True
 
+    def _forgetting(self, text: str, voice: str) -> bool:
+        """Forgets what it was just taught, or a whole person who asks for it and is sure. False for other words."""
+        now = time.monotonic()
+        if self.may_forget:
+            whose, name, until = self.may_forget
+            mine = voice == whose or (voice in ("", UNSURE) and [n for n, _ in self._who()] == [name])
+            answer = meet.said_yes(text) if now <= until and mine else None
+            if now > until or answer is not None:
+                self.may_forget = None
+            if answer:
+                self.forget_person(name)
+                self._reply("(someone asked to be forgotten)", GONE, "")
+                return True
+            if answer is False:
+                self._reply(text, NOT_GONE.format(name), voice)
+                return True
+        if FORGET_ME.search(text):
+            here = [n for n, _ in self._who()]
+            named = self.voices is not None and voice not in ("", UNSURE) and self.voices.named(voice)
+            name = voice if named else here[0] if len(here) == 1 and not self.faces.strangers() and self.people <= 1 else ""
+            if not name:
+                self._reply(text, WHO_ASKS, voice)
+                return True
+            self._reply(text, SURE.format(name), voice)
+            self.may_forget = (voice, name, time.monotonic() + 30.0)
+            return True
+        if FORGET_THAT.search(text) and (gone := self.brain.forget_lately()):
+            log.info("forgot what it was just told: %d", len(gone))
+            self._reply(text, "Okay, it is gone. Poof! What were we talking about?", voice)
+            return True
+        return False
+
+    def forget_person(self, name: str) -> bool:
+        """Removes someone's facts, talks, face and voice. Whether there was anything."""
+        bangla = (self.known.find(name) or {}).get("bn", "") if self.known else ""
+        gone = [bool(self.brain.forget_person(name))]
+        gone.append(bool(self.faces and self.faces.forget(name)))
+        gone.append(bool(self.voices and self.voices.forget(name)))
+        gone.append(bool(self.known and self.known.forget(name)))
+        self.together = {voice: seen for voice, seen in self.together.items() if name not in seen}
+        for line in list(self.talk):
+            if line["who"] == name:
+                self.talk.remove(line)
+        self.greeted.pop(name, None)
+        log.info("forgot a person" + (" with a Bangla name too" if bangla and bangla != name else ""))
+        return any(gone)
+
+    def _summarise(self) -> None:
+        try:
+            self.brain.summarise()
+        except (urllib.error.URLError, OSError, KeyError, ValueError) as exc:
+            log.warning("could not sum up the talk, so it tries again later: %s", type(exc).__name__)
+
+    def _present(self, voice: str = "") -> tuple[list[str], bool]:
+        """Everyone it is sure is there, by name; and whether the one who talks is there alone."""
+        here = [name for name, _ in self._who()]
+        if voice and self.voices and voice != UNSURE and self.voices.named(voice) and voice not in here:
+            here.append(voice)
+        strangers = self.faces.strangers() if self.faces and self.faces.works else 0
+        return here, len(here) == 1 and not strangers and self.people <= 1
+
     def _reply(self, text: str, answer: str, voice: str) -> None:
         self._said(voice or "You", text)
         self.mood.enjoyed(time.monotonic())
@@ -635,10 +708,11 @@ class Pet:
         self.follower.follow(120)  # while thinking and speaking; shortened afterwards
         seen = self.see()
         lang = "en"  # it understands Bangla, but it always answers in English
+        present, alone = self._present(voice)
         try:
             answer = self.brain.talk(text, seen["objects"], mood=feeling, where=where(seen["people"]),
                                     language=LANGUAGES[lang], named=named, eyes_work=self.shake.sees(), who=self._faces_note(),
-                                    voice=voice)
+                                    voice=voice, present=present, alone=alone)
             self._met(time.monotonic())
             first = next(answer, None)
             return None if first is None else chain([first], answer)
@@ -660,7 +734,7 @@ class Pet:
         self._plan_chat(time.monotonic())
         try:
             answer = self.brain.remark(seen["objects"], self.mood.style.feeling, where(seen["people"]), LANGUAGES[self.language],
-                                       who=self._faces_note())
+                                       who=self._faces_note(), present=self._present()[0])
             first = next(answer)
         except (urllib.error.URLError, OSError, KeyError, ValueError) as exc:
             log.warning("DeepSeek did not answer: %s", getattr(exc, "code", None) or type(exc).__name__)
@@ -729,7 +803,8 @@ def main() -> int:
     for name, bangla in known.known():  # faces it learned before it kept records of people
         if people.find(name) is None:
             people.met(name, bangla)
-    pet = Pet(head=head, people=people, speaker=Speaker(camera.source), brain=Brain(keys["DEEPSEEK_API_KEY"]),
+    memory = Memory(names=lambda: [(p["name"], p.get("bn", "")) for p in people.all()], owner=people.owner)
+    pet = Pet(head=head, people=people, speaker=Speaker(camera.source), brain=Brain(keys["DEEPSEEK_API_KEY"], memory=memory, talks=Talks(TALKS)),
               ears=Ears(camera.source, lambda: shared.private(camera.id), keys.get("PET_MIC", "")), transcriber=transcriber,
               follower=Follower(head, see, shake.picture,
                                 lambda: shared.may_move(camera.id) and shared.tracking(camera.id) != "off"),

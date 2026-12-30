@@ -80,6 +80,21 @@ class People:
         with self._lock:
             return {p["name"]: np.array(p["voice"], np.float32) for p in self._people if p.get("voice")}
 
+    def owner(self) -> str:
+        """Whose pet it is, once that was chosen."""
+        return next((p["name"] for p in self._people if p.get("owner")), "")
+
+    def choose_owner(self, name: str) -> bool:
+        with self._lock:
+            person = self.find(name)
+            if person is None:
+                return False
+            for p in self._people:
+                p.pop("owner", None)
+            person["owner"] = True
+            self._save()
+            return True
+
     def forget(self, name: str) -> bool:
         with self._lock:
             person = self.find(name)

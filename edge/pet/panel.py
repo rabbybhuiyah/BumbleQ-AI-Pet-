@@ -40,7 +40,21 @@ class Panel:
             "faces": [{"name": name, "bangla": bangla} for name, bangla in faces.known()] if faces else [],
             "here": [name for name, _ in faces.who()] if faces and not private else [],
             "limits": settings.LIMITS,
+            "people": self._people(faces), "summaries": pet.brain.talks.all(),
         }
+
+    def _people(self, faces) -> list[dict]:
+        """Everyone it knows by name, and which of its memories are about them."""
+        pet = self._pet
+        people = {p["name"]: {**p, "face": False} for p in pet.known.all()} if pet.known else {}
+        for name, bangla in faces.known() if faces else []:
+            people.setdefault(name, {"name": name, "bn": bangla, "first": "", "last": "", "voice": False})["face"] = True
+        memory = pet.brain.memory
+        facts = memory.facts()
+        about = memory._people(facts)
+        for person in people.values():
+            person["facts"] = [f["fact"] for f in facts if memory._whose(f, about).casefold() == person["name"].casefold()]
+        return list(people.values())
 
     def do(self, what: str, given: dict) -> None:
         """Raises Refused with a reason its owner can read."""
@@ -58,6 +72,15 @@ class Panel:
         elif what == "forget":
             if not pet.brain.correct(forget=_words(given, longest=1000)):
                 raise Refused(404, "I do not remember that any more.")
+        elif what == "correct":
+            if not pet.brain.memory.edit(_words(given, longest=1000), _words({"text": given.get("to")})):
+                raise Refused(409, "I could not change that. Maybe I know it already.")
+        elif what == "owner":
+            if not pet.known or not pet.known.choose_owner(_words(given)):
+                raise Refused(404, "I do not know anyone by that name.")
+        elif what == "forget-person":
+            if not pet.forget_person(_words(given)):
+                raise Refused(404, "I do not know anyone by that name.")
         elif what == "forget-face":
             if not pet.faces or not pet.faces.forget(_words(given)):
                 raise Refused(404, "I do not know that face.")
