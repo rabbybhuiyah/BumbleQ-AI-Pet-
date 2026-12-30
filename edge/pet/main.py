@@ -44,38 +44,38 @@ UNANSWERED = 3  # after this many remarks without an answer it waits until someo
 POLITE_SECONDS = 12.0  # it says nothing by itself this soon after anyone nearby spoke
 INTRO = {"en": "Buzz buzz, Bumble Q is here! I am your little robot pet. Say Bumble Q when you want to talk to me.",
          "bn": "বাজ বাজ, বাম্বল কিউ হাজির! আমি তোমার ছোট্ট রোবট পোষ্য। আমার সাথে কথা বলতে চাইলে বাম্বল কিউ বলো।"}
-BYE = {"en": "Okay, nap time!", "bn": "আচ্ছা, আমি চুপ করলাম!"}
-OUCH = ("Ouch, that hurt!", "Hey, who tapped my head?", "Hee hee, that tickles!", "Oof! Easy, I am only little!",
-        "Whoa whoa, my head is spinning!")
-WOKEN = ("Mmm... who is calling me? I was asleep!", "Aaah... my sleep is broken! Who tapped me?")
+BYE = {"en": "Okay, I will be quiet. Call me when you need me.", "bn": "আচ্ছা, আমি চুপ করলাম!"}
+OUCH = ("Ouch, that hurt!", "Hey, who tapped my head?", "Careful, that is my head!", "Easy there, I felt that!",
+        "All right, you have my attention!")
+WOKEN = ("Hm? I was dozing. What is it?", "I am awake, I am awake! Who tapped me?")
 # Just its name was called: said at once from lines kept ready (no think, no wait), then it listens.
-NOTICE = {"en": ("Yes? I am listening!", "Hm? What is it?", "Yes yes, I am here!"),
+NOTICE = {"en": ("Yes? I am listening!", "What is it?", "I am here, go ahead."),
           "bn": ("হ্যাঁ? বলো!", "উঁহুঁ? কী বলবে?", "হ্যাঁ হ্যাঁ, আমি এখানেই আছি!")}
 LANGUAGES = {"en": "English", "bn": "Bangla"}
 SEARCHING = {"en": "Let me find you!", "bn": "দাঁড়াও, তোমাকে খুঁজছি!"}
 GREET_AGAIN = 1800.0  # seconds until it greets the same person by name again
 FACE_SECONDS = 4.0  # how long it looks for a face it knows before it introduces itself
-HELLO = {"en": ("{}! It's you! I know that face!", "Buzz buzz! Hello {}, I was hoping it was you!", "Look who is here! Hi {}!"),
+HELLO = {"en": ("Hello {}, good to see you!", "Hi {}! I was hoping it was you.", "Look who is here! Welcome back, {}."),
          "bn": ("আরে, {}! তোমাকে দেখেই চিনে ফেলেছি!", "{} এসেছে! কী মজা!", "এই যে {}! আমি তোমার কথাই ভাবছিলাম!")}
 # A face it does not know yet: call out to them and invite them to talk.
-STRANGER = {"en": "Ooh, who are you? I don't think I know you yet! Come and talk with me, what's your name?",
+STRANGER = {"en": "Hello! I don't think we have met yet. I am Bumble Q, what's your name?",
             "bn": "আরে, তুমি কে? তোমাকে তো চিনি না! কাছে এসে আমার সাথে কথা বলো তো, তোমার নাম কী?"}
 FACE = {  # how learning a face went; fixed words, so they are always true
-    "learned": {"en": "Click! {0}'s face is in my memory now. Next time I will say hello first!",
+    "learned": {"en": "Got it, I will remember {0}'s face. Next time I will say hello first.",
                 "bn": "ক্লিক! {0}-এর মুখটা এখন আমার মনে আছে। পরের বার আমিই আগে হ্যালো বলব!"},
     "nobody": {"en": "I want to remember {0}'s face, but I cannot see it. Come close, look at me, and ask me again!",
                "bn": "{0}-এর মুখটা মনে রাখতে চাই, কিন্তু দেখতে পাচ্ছি না। কাছে এসে আমার দিকে তাকাও, তারপর আবার বলো!"},
     "many": {"en": "I see more than one face, and I do not want to mix you up. Only {0}, please, then ask me again!",
              "bn": "আমি একটার বেশি মুখ দেখছি, গুলিয়ে ফেলব যে! শুধু {0} সামনে থাকো, তারপর আবার বলো!"},
-    "blurry": {"en": "Wiggly wiggly! I could not get a good look at {0}. Hold still and ask me again!",
+    "blurry": {"en": "I could not get a clear look at {0}. Please hold still and ask me again.",
                "bn": "এত নড়লে দেখি কী করে! {0}, একটু স্থির হয়ে আবার বলো!"},
     "known": {"en": "Hmm, I know this face as {1}! If that is wrong, tell me to forget {1}'s face.",
               "bn": "হুম, এই মুখটা তো আমি {1} নামে চিনি! ভুল হলে বলো, {1}-এর মুখ ভুলে যাও।"},
-    "off": {"en": "I cannot learn faces yet, my face glasses are missing!", "bn": "আমি এখনো মুখ চিনতে শিখিনি!"},
+    "off": {"en": "I cannot learn faces yet: my face models are not installed.", "bn": "আমি এখনো মুখ চিনতে শিখিনি!"},
     "forgot": {"en": "Okay, I forgot {0}'s face.", "bn": "আচ্ছা, {0}-এর মুখটা ভুলে গেলাম।"},
     "unknown": {"en": "I never learned {0}'s face, so there is nothing to forget!", "bn": "{0}-এর মুখ তো আমি শিখিইনি!"},
 }
-SORRY = {"en": "Oops, my brain got a little fuzzy. Can you say that again?",
+SORRY = {"en": "Sorry, I lost my train of thought. Can you say that again?",
          "bn": "উফ, আমার মাথা একটু গুলিয়ে গেছে। আবার একবার বলবে?"}
 
 

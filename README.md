@@ -144,7 +144,7 @@ speaker plays.
 **Memory.** What you teach it (names, likes, birthdays, what things are) is kept in
 `edge/pet-memory.json`, so it still knows it after a restart. Tell it to forget something, correct
 it by saying what is right, or edit the file; changes count at once. The file is not in git. It
-goes to DeepSeek with every chat, so do not teach it secrets. It asks questions, too, like a small child.
+goes to DeepSeek with every chat, so do not teach it secrets. Now and then it asks a question of its own.
 
 **Faces.** Run `python -m pet.faces` once (two free models, 39 MB). Then say "this is Mitu, remember her
 face" with only that person in front of it; it says how it went, greets them by name from then on, and
