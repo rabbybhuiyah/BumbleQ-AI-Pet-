@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Shell } from "@/components/Shell";
-import { Mascot } from "@/components/Mascot";
+import Puppy from "@/components/Puppy";
 import { SeriesTable, TimeChart } from "@/components/TimeChart";
 import type { Camera, Device, Series, Stat, Store, Summary } from "@/lib/api";
 import { ago, count, duration } from "@/lib/format";
@@ -81,7 +81,7 @@ export default function Overview() {
   return (
     <Shell>
       <div className="card hero">
-        <Mascot size={96} asleep={!awake} />
+        <Puppy size={104} mood="happy" asleep={!awake} quiet />
         <div>
           <h2>{awake ? "Buzz buzz! My eyes are open." : "Zzz… my eyes are closed."}</h2>
           <p className="muted">

@@ -2,7 +2,7 @@
 import { ApiError } from "./api";
 
 export const PET_URL = process.env.NEXT_PUBLIC_PET_URL ?? "http://localhost:8091";
-export type Mood = "happy" | "curious" | "alert" | "sleepy" | "hurt";
+export type Mood = "happy" | "curious" | "alert" | "sleepy" | "hurt" | "annoyed";
 export type Doing = "listening" | "thinking" | "speaking" | "watching" | "resting";
 export type Habits = {
   idle_motion: boolean; chatty: boolean; sounds: boolean;

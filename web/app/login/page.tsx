@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Mascot } from "@/components/Mascot";
+import Puppy from "@/components/Puppy";
 import { api } from "@/lib/api";
 
 export default function LoginPage() {
@@ -31,7 +31,7 @@ export default function LoginPage() {
   return (
     <div className="auth">
       <div className="hello">
-        <Mascot size={112} asleep={busy} />
+        <Puppy size={150} mood="happy" asleep={busy} quiet />
         <div className="brand">Bumble Q’s Brain</div>
         <p className="muted">Buzz buzz! Come see what I see.</p>
       </div>

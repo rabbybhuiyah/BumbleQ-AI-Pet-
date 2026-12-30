@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BumbleFace } from "@/components/BumbleFace";
+import Puppy from "@/components/Puppy";
 import { LiveImage } from "@/components/LiveImage";
 import { Shell } from "@/components/Shell";
 import { ApiError, liveUrl, type Me } from "@/lib/api";
@@ -9,7 +9,7 @@ import { useApi } from "@/lib/useApi";
 
 const EVERY_MS = 1000;
 const FEELS: Record<Mood, string> = {
-  happy: "I feel happy", curious: "I feel curious", alert: "Ooh, what was that?", sleepy: "I feel sleepy", hurt: "You hurt my feelings",
+  happy: "I feel happy", curious: "I feel curious", alert: "Ooh, what was that?", sleepy: "I feel sleepy", hurt: "You hurt my feelings", annoyed: "Hmph! I am not a doorbell",
 };
 const DOES: Record<Doing, string> = {
   listening: "Listening to you", thinking: "Thinking", speaking: "Talking", watching: "Looking around", resting: "Napping",
@@ -91,7 +91,7 @@ export default function BumblePage() {
 
       <section className={`stagecard is-${asleep ? "asleep" : pet.mood}`} aria-label="Bumble Q now">
         <button className="poke" disabled={asleep || !owner} onClick={() => act("tickle")} aria-label="Tap Bumble Q on the head">
-          <BumbleFace mood={pet?.mood ?? "sleepy"} doing={pet?.doing} asleep={asleep} />
+          <Puppy mood={pet?.mood ?? "sleepy"} doing={pet?.doing} asleep={asleep} />
         </button>
         <div className="stagetext">
           {asleep ? (
@@ -242,7 +242,7 @@ function Day({ pet }: { pet: Pet }) {
   const oldest = Math.max(pet.moods[0]?.ago ?? 0, 1);
   const parts = pet.moods.map((m, i) => ({ mood: m.mood, long: m.ago - (pet.moods[i + 1]?.ago ?? 0) }));
   const total = (mood: Mood) => parts.filter((p) => p.mood === mood).reduce((sum, p) => sum + p.long, 0);
-  const felt = (["happy", "curious", "alert", "sleepy", "hurt"] as Mood[]).filter((m) => total(m) > 0);
+  const felt = (["happy", "curious", "alert", "sleepy", "hurt", "annoyed"] as Mood[]).filter((m) => total(m) > 0);
   return (
     <section className="card" aria-label="His moods since he woke up">
       <h2>My moods since I woke up</h2>

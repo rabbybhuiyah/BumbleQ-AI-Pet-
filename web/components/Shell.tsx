@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
-import { Mascot } from "./Mascot";
+import Puppy from "./Puppy";
 import { api, type Camera, type Me, type Store } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 
@@ -21,7 +21,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="shell">
       <aside className="side">
-        <div className="brand"><Mascot size={34} />Bumble Q’s Brain</div>
+        <div className="brand"><Puppy size={38} quiet />Bumble Q’s Brain</div>
         {stores.data && stores.data.length > 0 && (
           <select
             aria-label="Home"

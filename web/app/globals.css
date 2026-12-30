@@ -53,10 +53,7 @@ p { margin: 0; }
 .shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
 .side { background: var(--surface); border-right: 1px solid var(--border); padding: 18px 14px; display: flex; flex-direction: column; gap: 18px; position: sticky; top: 0; height: 100vh; }
 .brand { font-weight: 700; font-size: 16px; padding: 0 8px; display: flex; align-items: center; gap: 8px; }
-.mascot { flex: none; }
-.mascot.awake .eye { transform-box: fill-box; transform-origin: center; animation: blink 5s infinite; }
-@keyframes blink { 0%, 95%, 100% { transform: scaleY(1); } 97.5% { transform: scaleY(0.08); } }
-@media (prefers-reduced-motion: reduce) { .mascot.awake .eye { animation: none; } }
+.puppy { flex: none; display: block; user-select: none; }
 .hero { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; margin-bottom: 24px; border-left: 6px solid var(--honey); }
 .hero > div { flex: 1 1 260px; }
 .hero h2 { font-size: 20px; margin-bottom: 4px; }
@@ -156,13 +153,13 @@ tr:last-child td { border-bottom: 0; }
 @media (max-width: 800px) { .wall-4, .wall-9 { grid-template-columns: 1fr; } }
 
 /* Bumble Q's own page */
-:root { --mood-happy: #f0a92e; --mood-curious: #3a86ff; --mood-alert: #e8590c; --mood-sleepy: #8d80ad; --mood-hurt: #2ba4c9; }
+:root { --mood-happy: #f0a92e; --mood-curious: #3a86ff; --mood-alert: #e8590c; --mood-sleepy: #8d80ad; --mood-hurt: #2ba4c9; --mood-annoyed: #c2185b; }
 .mood-happy { background: var(--mood-happy); } .mood-curious { background: var(--mood-curious); } .mood-alert { background: var(--mood-alert); }
-.mood-sleepy { background: var(--mood-sleepy); } .mood-hurt { background: var(--mood-hurt); }
+.mood-sleepy { background: var(--mood-sleepy); } .mood-hurt { background: var(--mood-hurt); } .mood-annoyed { background: var(--mood-annoyed); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .guest-note { margin-bottom: 14px; }
 .stagecard { display: grid; grid-template-columns: minmax(180px, 300px) 1fr; align-items: center; gap: 12px 36px; padding: 28px 32px; border-radius: 28px; background: #2b1a4a; color: #fff6e3; box-shadow: inset 0 -8px 0 var(--mood, #8d80ad); transition: box-shadow 0.6s; }
-.stagecard.is-happy { --mood: var(--mood-happy); } .stagecard.is-curious { --mood: var(--mood-curious); } .stagecard.is-alert { --mood: var(--mood-alert); } .stagecard.is-hurt { --mood: var(--mood-hurt); }
+.stagecard.is-happy { --mood: var(--mood-happy); } .stagecard.is-curious { --mood: var(--mood-curious); } .stagecard.is-alert { --mood: var(--mood-alert); } .stagecard.is-hurt { --mood: var(--mood-hurt); } .stagecard.is-annoyed { --mood: var(--mood-annoyed); }
 .stagetext { min-width: 0; }
 .stagetext h2 { font-size: clamp(24px, 3.4vw, 40px); line-height: 1.15; letter-spacing: -0.02em; margin: 6px 0 12px; overflow-wrap: anywhere; }
 .stagetext p { color: #d9cdee; max-width: 52ch; }
@@ -171,25 +168,11 @@ tr:last-child td { border-bottom: 0; }
 .stagetext .poke-hint { margin-top: 12px; }
 .poke, .poke:hover { border: 0; background: none; padding: 0; color: #fff6e3; border-radius: 28px; }
 .poke:disabled { opacity: 1; }
-.poke:not(:disabled):active .bumble { transform: scale(0.94) rotate(-4deg); }
-.bumble { display: block; width: 100%; height: auto; overflow: visible; transition: transform 0.15s; }
-.bumble .ear { fill: #6b43b5; transform-box: fill-box; transition: transform 0.5s; }
-.bumble .ear.left { transform-origin: 90% 0; } .bumble .ear.right { transform-origin: 10% 0; }
-.bumble.is-alert .ear.left { transform: rotate(38deg); } .bumble.is-alert .ear.right { transform: rotate(-38deg); }
-.bumble.is-hurt .ear.left { transform: rotate(-14deg); } .bumble.is-hurt .ear.right { transform: rotate(14deg); }
-.bumble .pupil { transition: transform 0.12s; }
-.bumble .mouth, .bumble .eye { transform-box: fill-box; transform-origin: center; }
+.poke .puppy { transition: transform 0.15s; }
+.poke:not(:disabled):active .puppy { transform: scale(0.94) rotate(-4deg); }
 @media (prefers-reduced-motion: no-preference) {
-  .bumble.awake .eye { animation: blink 5s infinite; }
-  .bumble.is-happy .tail { transform-origin: 78px 71px; animation: wag 0.5s ease-in-out infinite alternate; }
-  .bumble.speaks .mouth { animation: chatter 0.22s ease-in-out infinite alternate; }
-  .bumble .tear { animation: drip 1.5s ease-in infinite; } .bumble .tear.late { animation-delay: 0.7s; }
-  .bumble .snore { animation: snore 3s ease-in-out infinite; }
   .thinking i { animation: snore 1s infinite; } .thinking i:nth-child(2) { animation-delay: 0.2s; } .thinking i:nth-child(3) { animation-delay: 0.4s; }
 }
-@keyframes wag { from { transform: rotate(-9deg); } to { transform: rotate(12deg); } }
-@keyframes chatter { from { transform: scaleY(0.7); } to { transform: scaleY(1.7); } }
-@keyframes drip { from { transform: translateY(-2px); opacity: 1; } 80% { opacity: 1; } to { transform: translateY(24px); opacity: 0; } }
 @keyframes snore { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
 .live-err { min-height: 20px; margin: 8px 0; }
 .bumble-grid { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; margin-bottom: 16px; }
