@@ -37,12 +37,20 @@ function Start-Part($module, $options, $logName) {
     Start-Process cmd.exe -ArgumentList $line -WorkingDirectory $edge -NoNewWindow
 }
 
+function Test-PiLink {
+    [bool](Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" | Where-Object { $_.CommandLine -match 'link-pi\.cmd' })
+}
+function Start-PiLink {  # connects the Raspberry Pi whenever it is on, see link-pi.cmd
+    Start-Process cmd.exe -ArgumentList ('/d /c ""{0}""' -f (Join-Path $root 'link-pi.cmd')) -WorkingDirectory $root -NoNewWindow
+}
+
 Write-Host "`n  Waking up Bumble Q...`n" -ForegroundColor Magenta
 if (-not (Test-Path $python)) { Exit-WithHelp "Its Python is missing: $python" }
 $settings = Join-Path $edge '.env'
 if (-not (Test-Path $settings)) { Exit-WithHelp 'Its keys are missing (edge\.env).' }
 foreach ($line in Get-Content $settings) {  # the agent reads it from here, so it shows in no command line
     if ($line -match '^\s*RV_DEVICE_TOKEN\s*=\s*(.+?)\s*$') { $env:RV_DEVICE_TOKEN = $Matches[1] }
+    if ($line -match '^\s*BUMBLE_PI\s*=\s*(.+?)\s*$') { $env:BUMBLE_PI = $Matches[1] }
 }
 $env:PYTHONIOENCODING = 'utf-8'
 $env:PYTHONUNBUFFERED = '1'
@@ -85,6 +93,10 @@ foreach ($part in $parts) {
     Write-Good $part.Name
 }
 
+$piLink = ($env:BUMBLE_PI -ne 'off') -and [bool](Get-Command ssh.exe -ErrorAction SilentlyContinue)
+if ($piLink -and -not (Test-PiLink)) { Start-PiLink; $mine += 'pi link' }
+if ($piLink) { Write-Good 'Raspberry Pi link (it connects whenever the Pi is on)' }
+
 Start-Process 'http://localhost:3000'
 if (-not $mine) {
     Write-Host "`n  Everything was already running. This window can close." -ForegroundColor Magenta
@@ -96,6 +108,7 @@ Write-Host '  Keep this window open. Closing it puts Bumble Q to sleep.'
 $restarts = 0
 while ($true) {  # wakes a part again if it stops by itself
     Start-Sleep 10
+    if ($piLink -and -not (Test-PiLink)) { Start-PiLink }
     foreach ($part in $parts) {
         if (Test-Part $part.Module) { continue }
         $restarts++
