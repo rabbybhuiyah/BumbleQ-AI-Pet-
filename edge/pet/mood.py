@@ -19,13 +19,13 @@ class Style:
     light: str  # status colour, for a panel or a light (this camera's own LED cannot be controlled)
     rate: int  # added to the voice's speed, in percent
     pitch: int  # added to the voice's pitch, in Hz
-    idle: tuple[float, float]  # seconds between idle movements, from and to
+    idle: tuple[float, float]  # seconds of stillness between idle movements, from and to
 
 
 STYLES = {
-    HAPPY: Style("happy and playful", "#ffb703", 4, 10, (12, 25)),
-    CURIOUS: Style("curious, full of little questions", "#3a86ff", 0, 0, (15, 35)),
-    ALERT: Style("alert and excited, you just noticed something", "#ff4d6d", 8, 5, (10, 20)),
+    HAPPY: Style("happy and playful", "#ffb703", 4, 10, (4, 8)),
+    CURIOUS: Style("curious, full of little questions", "#3a86ff", 0, 0, (4, 8)),
+    ALERT: Style("alert and excited, you just noticed something", "#ff4d6d", 8, 5, (4, 8)),
     SLEEPY: Style("sleepy and slow, you were dozing until just now", "#7b6fa0", -15, -10, (120, 240)),
     HURT: Style("hurt and teary, because you were just shouted at: talk in a small, sniffly voice and sulk a little, in a sweet and "
                 "funny way, but still answer properly", "#4895ef", -12, 18, (30, 60)),

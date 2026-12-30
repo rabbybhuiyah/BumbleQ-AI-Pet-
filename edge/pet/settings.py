@@ -14,12 +14,14 @@ from pathlib import Path
 
 log = logging.getLogger("settings")
 FILE = Path(__file__).resolve().parent.parent / "pet.json"
-LIMITS = {"chat_every": (20, 86400), "sleepy_after": (30, 86400), "happy_for": (5, 3600), "tap_shift": (0.15, 50)}
+LIMITS = {"chat_every": (20, 86400), "sleepy_after": (30, 86400), "happy_for": (5, 3600), "tap_shift": (0.15, 50),
+          "fidget_every": (4, 120)}
 
 
 @dataclass(frozen=True)
 class Settings:
     idle_motion: bool = True  # small movements when nobody talks
+    fidget_every: float = 6.0  # seconds of stillness between them, about; longer when it is sleepy or sad
     chatty: bool = True  # says something by itself now and then when it sees someone
     chat_every: float = 75.0  # seconds of silence before it does; a bit more or less each time
     sounds: bool = True  # chirps besides its voice

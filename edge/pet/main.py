@@ -279,7 +279,10 @@ class Pet:
         mood.update(now)
         if mood.name != before:
             log.info("mood: %s", mood.name)
-        if mood.resting or now <= self.awake_until or not sees:
+        if mood.resting or not sees:
+            return
+        if now <= self.awake_until:
+            self._fidget(people)  # small tilts keep him alive between two sentences
             return
         if self._wonders_who(now):
             self.greet_by = None
@@ -300,18 +303,28 @@ class Pet:
         elif people and mood.name != SLEEPY and self.live.now.chatty and self.unanswered < UNANSWERED \
                 and now >= self.chat_at and now - self.voices_at >= POLITE_SECONDS:
             self._chat(seen)
-        elif people and self.tracking() == "always":
-            self.follower.follow(4)
-        elif self.live.now.idle_motion and self.may_move() and not self.follower.following() \
-                and self.idle.due(now, mood.name):
-            self.idle.busy(now)
-            if step(people) is not None:  # someone is there, but not in the middle: look at them
+        else:
+            if people and self.tracking() == "always":
                 self.follower.follow(4)
-                return
-            try:
-                idle.play(self.idle.pick(mood.name, bool(people)), self.head)
-            except (OSError, RuntimeError) as exc:
-                log.warning("could not turn the head: %s", type(exc).__name__)
+            self._fidget(people)
+
+    def _fidget(self, people: list) -> None:
+        """A small movement now and then, never while someone speaks, and always with stillness after it."""
+        now, live = time.monotonic(), self.live.now
+        if not live.idle_motion or not self.may_move() or not self.head.still() or self.ears.voice_now() \
+                or not self.idle.due(now, self.mood.name, live.fidget_every):
+            return
+        busy = now <= self.awake_until or self.follower.following()
+        if step(people) is not None and not busy:  # someone is there, but not in the middle: look at them
+            self.idle.busy(now)
+            self.follower.follow(4)
+            return
+        try:
+            self.idle.play(self.idle.pick(self.mood.name, bool(people) or busy, self.follower.end()), self.head)
+        except (OSError, RuntimeError) as exc:
+            log.warning("could not turn the head: %s", type(exc).__name__)
+        finally:
+            self.idle.busy(time.monotonic())  # the stillness counts from the end of the movement
 
     def touched(self) -> None:
         if self.mood.resting:

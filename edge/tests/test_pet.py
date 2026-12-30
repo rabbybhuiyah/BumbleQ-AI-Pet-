@@ -296,6 +296,9 @@ def test_really_turns_the_head_when_asked(monkeypatch):
         def turn(self, pan, tilt=0.0, seconds=0.3):
             self.calls.append((pan, tilt, seconds))
 
+        def glide(self, pan, tilt=0.0, seconds=0.3, over=1.2):
+            self.calls.append((pan, tilt, seconds))
+
     head = Head()
     note, kind = commands.perform("left", head, nobody)
     assert kind == "left" and "left" in note

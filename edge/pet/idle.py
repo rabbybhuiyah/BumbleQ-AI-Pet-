@@ -12,6 +12,8 @@ from .follow import SPEED
 from .mood import SLEEPY, STYLES
 
 HOLD_SECONDS = 0.5  # how long it looks somewhere before it looks back
+STILL_GAP = 3.0  # it always keeps still this long between movements, so that it can feel a tap
+USUAL = 6.0  # seconds between movements that the moods are made for
 Turn = tuple[float, float, float]  # pan, tilt, seconds
 
 TILTS: list[list[Turn]] = [
@@ -34,24 +36,29 @@ class Idle:
     def __init__(self, now: float, rng: random.Random | None = None) -> None:
         self._rng = rng or random.Random()
         self._quiet_since, self._share = now, self._rng.random()
+        self._last: list[Turn] | None = None
 
     def busy(self, now: float) -> None:
         """Something is going on, so the wait starts again."""
         self._quiet_since, self._share = now, self._rng.random()
 
-    def due(self, now: float, mood: str) -> bool:
+    def due(self, now: float, mood: str, every: float = USUAL) -> bool:
         shortest, longest = STYLES[mood].idle
-        return now - self._quiet_since >= shortest + self._share * (longest - shortest)
+        wait = (shortest + self._share * (longest - shortest)) * every / USUAL
+        return now - self._quiet_since >= max(wait, STILL_GAP)
 
-    def pick(self, mood: str, watching: bool) -> list[Turn]:
-        """A movement for this mood; only a tilt while it watches someone, so it keeps them in view."""
-        if mood == SLEEPY:
-            return self._rng.choice(NODS_OFF)
-        return self._rng.choice(TILTS if watching else TILTS + GLANCES)
+    def pick(self, mood: str, watching: bool, end: int = 0) -> list[Turn]:
+        """A movement for this mood; only a tilt while it watches someone, so it keeps them in view. Not the one before, and
+        never first towards the `end` of its reach (-1 left, 1 right, 0 when it is not there)."""
+        some = NODS_OFF if mood == SLEEPY else TILTS if watching else TILTS + GLANCES
+        fresh = [t for t in some if t is not self._last and not (end and t[0][0] * end > 0)] or some
+        self._last = self._rng.choice(fresh)
+        return self._last
 
-
-def play(turns: list[Turn], head) -> None:
-    for i, turn in enumerate(turns):
-        if i:
-            time.sleep(HOLD_SECONDS)
-        head.turn(*turn)
+    def play(self, turns: list[Turn], head) -> None:
+        """Every time a little different: smaller or bigger, quicker or slower."""
+        size, pace = self._rng.uniform(0.7, 1.15), self._rng.uniform(0.9, 1.7)
+        for i, (pan, tilt, seconds) in enumerate(turns):
+            if i:
+                time.sleep(HOLD_SECONDS * self._rng.uniform(0.6, 2.0))
+            head.glide(pan, tilt, seconds * size, over=pace)

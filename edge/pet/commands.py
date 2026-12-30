@@ -171,13 +171,13 @@ def perform(what: str, head, see, turn=None, last_seen: float = 0.0) -> tuple[st
             return LIMIT
         return "You just turned your head to look at the person.", "me"
     if what == "nod":
-        head.turn(0.0, -SPEED, 0.3)
-        head.turn(0.0, SPEED, 0.3)
+        head.glide(0.0, -SPEED, 0.3, over=0.7)
+        head.glide(0.0, SPEED, 0.3, over=0.7)
         return "You just nodded your head.", "nod"
     if what == "shake":
         for _ in range(2):
-            head.turn(-SPEED, 0.0, 0.3)
-            head.turn(SPEED, 0.0, 0.3)
+            head.glide(-SPEED, 0.0, 0.3, over=0.6)
+            head.glide(SPEED, 0.0, 0.3, over=0.6)
         return "You just shook your head from side to side.", "shake"
     went = turn(*_MOVES[what])
     if went is False and what == "around":

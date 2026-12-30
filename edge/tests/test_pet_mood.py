@@ -135,6 +135,8 @@ class Fake:
         self.has_picture, self.answer, self.panned = True, "Hi!", 0.0
 
     def turn(self, *turn): self.did.append(("turn", *turn))
+    def glide(self, pan, tilt=0.0, seconds=0.3, over=1.2): self.did.append(("turn", pan, tilt, seconds))
+    def end(self): return 0
     def wiggle(self): self.did.append("wiggle")
     def still(self): return self.is_still
     def play(self, pieces, stop=None, ended=lambda: None):
@@ -211,7 +213,7 @@ def test_falls_asleep_then_wakes_when_talked_to(body):
     clock[0] += 361
     pet.look_around()
     assert pet.mood.name == SLEEPY
-    assert [d for d in fake.did if d[0] == "turn"][0][3] == 0.5  # nods off slowly
+    assert [d for d in fake.did if d[0] == "turn"][0][1:3] in ((0.0, -0.25), (0.0, 0.25))  # nods off slowly
     fake.seen = {"objects": ["person"], "people": [[0.0, 0.1, 0.3, 1.0]]}
     pet.heard("Bumble Q, how are you?")
     assert ("reply", "Bumble Q, how are you?", STYLES[SLEEPY].feeling, "to your left, close by") in fake.did

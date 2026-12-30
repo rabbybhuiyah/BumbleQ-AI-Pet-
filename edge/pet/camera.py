@@ -5,6 +5,7 @@ import base64
 import datetime
 import hashlib
 import logging
+import math
 import os
 import queue
 import re
@@ -19,6 +20,7 @@ from xml.sax.saxutils import escape
 
 import numpy as np
 
+from .motion import Motion, measured
 from .shared import speaker_turn
 
 log = logging.getLogger("body")
@@ -194,8 +196,9 @@ class _Rtsp:
 class Head:
     """Turns the camera. It ignores ONVIF's relative moves, so turns are timed."""
 
-    def __init__(self, source: str, profile: str = "Profile000") -> None:
+    def __init__(self, source: str, profile: str = "Profile000", motion: Motion | None = None) -> None:
         self._source, self._profile = source, profile
+        self.motion = motion or measured()
         self._turning = threading.Lock()  # one movement at a time
         self._moved_at = float("-inf")
         self.panned = 0.0  # speed times seconds, all turns together; roughly which way it looks
@@ -204,15 +207,55 @@ class Head:
         """Turns at the given speed, -1..1, and always stops again."""
         with self._turning:
             try:
-                self._call("ContinuousMove", '<Velocity><PanTilt xmlns="http://www.onvif.org/ver10/schema" '
-                                             f'x="{pan:.2f}" y="{tilt:.2f}"/></Velocity>')
+                self._go(pan, tilt)
                 time.sleep(seconds)
             finally:
                 try:
-                    self._call("Stop", "<PanTilt>true</PanTilt><Zoom>true</Zoom>")
+                    self._stop()
                 finally:
                     self._moved_at = time.monotonic()
                     self.panned += pan * seconds
+
+    def glide(self, pan: float, tilt: float = 0.0, seconds: float = 0.3, over: float = 1.2) -> None:
+        """Turns as far as turn() would, but softly: the speed swells and fades over about `over` seconds, with one stop at
+        the end. A camera that knows only one speed, or was not measured, makes one plain move instead."""
+        size = max(abs(pan), abs(tilt)) * seconds  # speed times seconds: how far it is
+        if not size:
+            return
+        pace = max(0.12, 1.2 * self.motion.request_seconds)  # a new speed is sent this often
+        over = min(over, size * math.pi / 2 / min(1.0, 2 * self.motion.slowest))  # slower than this it would not move
+        over = max(over, size * math.pi / 2)  # and it cannot go faster than 1
+        if not self.motion.glides or over < 4 * pace:
+            return self.turn(pan, tilt, seconds)
+        peak = size * math.pi / 2 / over
+        share = [v * seconds / size for v in (pan, tilt)]  # of the peak, for each way
+        with self._turning:
+            begun = last = time.monotonic()
+            speed = 0.0
+            try:
+                while (now := time.monotonic()) - begun < over:
+                    middle = min(now - begun + pace / 2, over)  # the speed for the middle of this step
+                    self.panned += share[0] * speed * (now - last)
+                    last, speed = now, max(peak * math.sin(math.pi * middle / over), self.motion.slowest)
+                    self._go(share[0] * speed, share[1] * speed)
+                    time.sleep(max(0.0, min(pace, begun + over - time.monotonic()) - (time.monotonic() - now)))
+            finally:
+                try:
+                    self._stop()
+                finally:
+                    self._moved_at = time.monotonic()
+                    self.panned += share[0] * speed * (self._moved_at - last)
+
+    def _go(self, pan: float, tilt: float) -> None:
+        self._call("ContinuousMove", '<Velocity><PanTilt xmlns="http://www.onvif.org/ver10/schema" '
+                                     f'x="{pan:.2f}" y="{tilt:.2f}"/></Velocity>')
+
+    def _stop(self) -> None:
+        """Stops, and asks once more if the camera did not answer: a head that is not stopped runs on."""
+        try:
+            self._call("Stop", "<PanTilt>true</PanTilt><Zoom>true</Zoom>")
+        except (OSError, RuntimeError):
+            self._call("Stop", "<PanTilt>true</PanTilt><Zoom>true</Zoom>")
 
     def still(self) -> bool:
         """Whether the head has been at rest long enough that the picture is, too."""
@@ -221,9 +264,9 @@ class Head:
     def wiggle(self) -> None:
         """A happy little shake that ends where it began. Never fatal."""
         try:
-            self.turn(0.4)
-            self.turn(-0.4, seconds=0.6)
-            self.turn(0.4)
+            self.glide(0.4, seconds=0.3, over=0.6)
+            self.glide(-0.4, seconds=0.6, over=0.9)
+            self.glide(0.4, seconds=0.3, over=0.6)
         except (OSError, RuntimeError) as exc:
             log.warning("could not turn the head: %s", type(exc).__name__)
 

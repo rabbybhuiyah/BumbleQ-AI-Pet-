@@ -20,7 +20,8 @@ HEIGHTS_PER_SECOND = 0.22
 CLOSE_ENOUGH = 0.12
 SETTLE_SECONDS = 1.5  # until the video and its boxes show the new direction
 STUCK = 0.06  # a turn that changes less of the picture than this moved nothing: the head is at its end
-STUCK_SECONDS = 12.0  # leave the head be this long after pushing it against the end of its travel
+STUCK_SECONDS = 12.0  # leave the head be this long after pushing it against the end of its travel,
+STUCK_LONGEST = 300.0  # twice as long each next time, up to this: the motor must not grind there all day
 
 
 def look(live_url: str, camera_id: str) -> dict:
@@ -72,12 +73,30 @@ class Follower:
                  may_move: Callable[[], bool] = lambda: True) -> None:
         self._head, self._see, self._picture = head, see, picture
         self._until, self._stuck_until = 0.0, 0.0
+        self._stuck_way, self._stuck_for = (0, 0), STUCK_SECONDS
         self._may_move = may_move
         self._turning = threading.Lock()
         threading.Thread(target=self._run, daemon=True).start()
 
     def follow(self, seconds: float) -> None:
         self._until = time.monotonic() + seconds
+
+    def end(self) -> int:
+        """Whether the head is as far as it goes to the left (-1) or right (1), as far as it knows; otherwise 0."""
+        return self._stuck_way[0]
+
+    def _pushed(self, turn: tuple[float, float, float], moved: bool, now: float) -> None:
+        """Learns from a turn: one that moved nothing is not tried again for a while, and longer each time."""
+        way = tuple((v > 0) - (v < 0) for v in turn[:2])
+        if moved:
+            self._stuck_way, self._stuck_for, self._stuck_until = (0, 0), STUCK_SECONDS, 0.0
+            return
+        self._stuck_for = min(2 * self._stuck_for, STUCK_LONGEST) if way == self._stuck_way else STUCK_SECONDS
+        self._stuck_way, self._stuck_until = way, now + self._stuck_for
+        log.info("the head is at the end of its travel that way; leaving it be for %ds", int(self._stuck_for))
+
+    def _blocked(self, turn: tuple[float, float, float], now: float) -> bool:
+        return now < self._stuck_until and tuple((v > 0) - (v < 0) for v in turn[:2]) == self._stuck_way
 
     def following(self) -> bool:
         return time.monotonic() < self._until
@@ -91,8 +110,8 @@ class Follower:
     def _run(self) -> None:
         while True:
             now = time.monotonic()
-            turn = step(self._see().get("people", [])) if now < self._until and now >= self._stuck_until else None
-            if turn is None:
+            turn = step(self._see().get("people", [])) if now < self._until else None
+            if turn is None or self._blocked(turn, now):
                 time.sleep(0.3)
                 continue
             with self._turning:
@@ -101,14 +120,13 @@ class Follower:
                     continue
                 before = self._picture() if self._picture is not None else None
                 try:
-                    self._head.turn(*turn)
+                    self._head.glide(*turn, over=1.0)
                 except (OSError, RuntimeError) as exc:
                     log.warning("could not turn the head: %s", type(exc).__name__)
             time.sleep(SETTLE_SECONDS)
             if before is not None and self._picture is not None:
                 after = self._picture()
-                if after is not None and changed(before, after) < STUCK:
-                    # The view did not change: the head is already as far as it goes this way (the
+                if after is not None:
+                    # A view that did not change: the head is already as far as it goes this way (the
                     # person sits beyond its reach). Pushing again would only grind against the end.
-                    self._stuck_until = time.monotonic() + STUCK_SECONDS
-                    log.info("the head is at the end of its travel that way; leaving it be for %ds", int(STUCK_SECONDS))
+                    self._pushed(turn, changed(before, after) >= STUCK, time.monotonic())
