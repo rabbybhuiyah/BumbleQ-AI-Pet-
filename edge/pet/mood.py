@@ -2,13 +2,15 @@
 
 Touch or conversation makes it happy, someone arriving or something moving makes it
 alert and then curious, and a long time with nothing happening makes it sleepy.
+A loud scolding hurts it, until someone is kind to it or a while has passed.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-HAPPY, SLEEPY, CURIOUS, ALERT = "happy", "sleepy", "curious", "alert"
+HAPPY, SLEEPY, CURIOUS, ALERT, HURT = "happy", "sleepy", "curious", "alert", "hurt"
 ALERT_SECONDS = 20.0
+HURT_SECONDS = 90.0
 
 
 @dataclass(frozen=True)
@@ -21,10 +23,12 @@ class Style:
 
 
 STYLES = {
-    HAPPY: Style("happy, warm and good-humoured", "#ffb703", 4, 10, (12, 25)),
-    CURIOUS: Style("calm, curious and attentive", "#3a86ff", 0, 0, (15, 35)),
-    ALERT: Style("alert and interested, you just noticed something", "#ff4d6d", 8, 5, (10, 20)),
-    SLEEPY: Style("a little sleepy, you were dozing until just now, but you still think clearly", "#7b6fa0", -15, -10, (120, 240)),
+    HAPPY: Style("happy and playful", "#ffb703", 4, 10, (12, 25)),
+    CURIOUS: Style("curious, full of little questions", "#3a86ff", 0, 0, (15, 35)),
+    ALERT: Style("alert and excited, you just noticed something", "#ff4d6d", 8, 5, (10, 20)),
+    SLEEPY: Style("sleepy and slow, you were dozing until just now", "#7b6fa0", -15, -10, (120, 240)),
+    HURT: Style("hurt and teary, because you were just shouted at: talk in a small, sniffly voice and sulk a little, in a sweet and "
+                "funny way, but still answer properly", "#4895ef", -12, 18, (30, 60)),
 }
 
 
@@ -43,6 +47,19 @@ class Mood:
         """It was touched or talked to."""
         self.resting = False
         self._active = now
+        if self.name != HURT:  # talking alone does not dry its tears, see comforted()
+            self._become(HAPPY, now, again=True)
+
+    def scolded(self, now: float) -> None:
+        """Someone shouted at it."""
+        self.resting = False
+        self._active = now
+        self._become(HURT, now, again=True)
+
+    def comforted(self, now: float) -> None:
+        """Someone was kind to it after a scolding."""
+        self.resting = False
+        self._active = now
         self._become(HAPPY, now, again=True)
 
     def noticed(self, now: float, new: bool = False) -> None:
@@ -50,7 +67,7 @@ class Mood:
         if self.resting:
             return
         self._active = now
-        if self.name == HAPPY:  # happiness lasts its time, see update()
+        if self.name in (HAPPY, HURT):  # these last their time, see update()
             return
         if new or self.name == SLEEPY:
             self._become(ALERT, now, again=True)
@@ -65,7 +82,8 @@ class Mood:
         if now - self._active >= self.sleepy_after:
             self._become(SLEEPY, now)
         elif (self.name == HAPPY and now - self.since >= self.happy_for) \
-                or (self.name == ALERT and now - self.since >= ALERT_SECONDS):
+                or (self.name == ALERT and now - self.since >= ALERT_SECONDS) \
+                or (self.name == HURT and now - self.since >= HURT_SECONDS):
             self._become(CURIOUS, now)
 
     def _become(self, name: str, now: float, again: bool = False) -> None:

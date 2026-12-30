@@ -1,8 +1,9 @@
-"""Bumble Q's voice: a bright, friendly young adult.
+"""Bumble Q's voice: a bright, puppy-like kid voice.
 
-Microsoft Edge's free voices are the default: Emma for English and Nabanita for Bangla, both
-only slightly raised. An ElevenLabs voice (see below) can be switched on with
-PET_VOICE=elevenlabs in edge/.env. It replies in English or Bangla, whichever it was spoken to in.
+The voice it has always had is Microsoft Edge's free child voice — Ana (a real little-girl
+voice) for English and Nabanita pitched high for Bangla — and that is the default. A
+childlike ElevenLabs voice (see below) can be switched on with PET_VOICE=elevenlabs in
+edge/.env. It replies in English or Bangla, whichever it was spoken to in.
 """
 from __future__ import annotations
 
@@ -35,25 +36,28 @@ RECEIVE_TIMEOUT = 8
 HEDGE_SECONDS = 1.5  # a second connection is opened when the first has been silent this long
 MAX_ATTEMPTS = 3  # connections tried for one sentence before giving up
 
-# --- ElevenLabs: a young adult voice ---------------------------------------------------
+# --- ElevenLabs: a childlike, eager kid voice ------------------------------------------
 # Override with PET_VOICE_ID or ELEVENLABS_VOICE_ID in edge/.env. Any voice from the
 # shared library or the account works; eleven_v3 speaks Bangla.
 API = "https://api.elevenlabs.io/v1"
-VOICE = "EXAVITQu4vr4xnSDxMaL"  # Sarah, one of ElevenLabs' own voices
+VOICE = "eRExbYUuATnn9e2um0J1"  # Kunibert Cuddle - Sweet & Puppyish (high, soft, squeaky kid voice)
 MODEL = "eleven_v3"
-VOICE_SETTINGS = {"stability": 0.5, "similarity_boost": 0.75, "speed": 1.0}
+VOICE_SETTINGS = {"stability": 0.5, "similarity_boost": 0.75, "speed": 1.05}
 TIMEOUT = 20
 
 # --- the free backup: language -> (voice, speed in percent, pitch in Hz) ---------------
-# the mood adds to speed and pitch.  A little above the voice's own pitch keeps it light and young.
-VOICES = {"en": ("en-US-EmmaNeural", 0, 6), "bn": ("bn-BD-NabanitaNeural", -4, 8)}
+# the mood adds to speed and pitch.  Slow, like a toddler learning to talk (the baby in the
+# reference clip speaks ~3.5 syllables a second against ~5 for an adult).
+VOICES = {"en": ("en-US-AnaNeural", -8, 15), "bn": ("bn-BD-NabanitaNeural", -18, 45)}
 
-# Who speaks: "edge" (default) or "elevenlabs"
+# Who speaks: "edge" (default, its old puppy-like kid voice) or "elevenlabs"
 SPEAKER = (os.environ.get("PET_VOICE") or config.load().get("PET_VOICE") or "edge").strip().lower()
 
-# Shifts the Edge voice up into a small child's range. 1.0 is off; with Ana as the English voice,
-# 1.32 (bn) and 1.12 (en) gave the earlier baby sound.
-BABY = {"bn": 1.0, "en": 1.0}
+# The old Edge kid voice, pitched and formant-shifted up into the baby's range (no cloning
+# available on this ElevenLabs plan). The reference baby (tts-probe/kid_clips) measures
+# f0 372 Hz median, 10-90% 256-516 Hz, ~3.5 syllables/s; our voice starts at 286 Hz (bn) /
+# 333 Hz (en) — so x1.32 / x1.12 lands the median on 372 Hz. 1.0 turns the effect off.
+BABY = {"bn": 1.32, "en": 1.12}
 
 # It answers in the language it was spoken to in (voice.language), English or Bangla.
 

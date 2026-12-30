@@ -5,7 +5,7 @@
 
 Speech and voices are recognised on this computer. The words, a label for the voice ("Voice 2,
 Claude") and the names of what it sees go to DeepSeek with what it remembers, and its replies are spoken
-by Microsoft's voice service, or ElevenLabs if that is switched on (see pet.voice).
+by a kid's voice from ElevenLabs. Bangla is its first language.
 """
 from __future__ import annotations
 
@@ -25,10 +25,10 @@ from agent.uplink import Uplink
 from . import commands, config, faces, idle, settings, status, voice
 from .brain import Brain
 from .camera import Head, Speaker
-from .ears import TAP, Ears, Transcriber, called, echo, only_name, wants_quiet
+from .ears import TAP, Ears, Loudness, Transcriber, called, comforting, echo, only_name, scolding, wants_quiet
 from .follow import Follower, Presence, look, step
 from .shared import Shared
-from .mood import SLEEPY, Mood
+from .mood import HURT, SLEEPY, Mood
 from .shake import Shake
 from .sight import Novelty, where
 from .sounds import sound
@@ -44,38 +44,43 @@ UNANSWERED = 3  # after this many remarks without an answer it waits until someo
 POLITE_SECONDS = 12.0  # it says nothing by itself this soon after anyone nearby spoke
 INTRO = {"en": "Buzz buzz, Bumble Q is here! I am your little robot pet. Say Bumble Q when you want to talk to me.",
          "bn": "বাজ বাজ, বাম্বল কিউ হাজির! আমি তোমার ছোট্ট রোবট পোষ্য। আমার সাথে কথা বলতে চাইলে বাম্বল কিউ বলো।"}
-BYE = {"en": "Okay, I will be quiet. Call me when you need me.", "bn": "আচ্ছা, আমি চুপ করলাম!"}
-OUCH = ("Ouch, that hurt!", "Hey, who tapped my head?", "Careful, that is my head!", "Easy there, I felt that!",
-        "All right, you have my attention!")
-WOKEN = ("Hm? I was dozing. What is it?", "I am awake, I am awake! Who tapped me?")
+BYE = {"en": "Okay, nap time!", "bn": "আচ্ছা, আমি চুপ করলাম!"}
+OUCH = ("Ouch, that hurt!", "Hey, who tapped my head?", "Hee hee, that tickles!", "Oof! Easy, I am only little!",
+        "Whoa whoa, my head is spinning!")
+WOKEN = ("Mmm... who is calling me? I was asleep!", "Aaah... my sleep is broken! Who tapped me?")
 # Just its name was called: said at once from lines kept ready (no think, no wait), then it listens.
-NOTICE = {"en": ("Yes? I am listening!", "What is it?", "I am here, go ahead."),
+NOTICE = {"en": ("Yes? I am listening!", "Hm? What is it?", "Yes yes, I am here!"),
           "bn": ("হ্যাঁ? বলো!", "উঁহুঁ? কী বলবে?", "হ্যাঁ হ্যাঁ, আমি এখানেই আছি!")}
+# Shouted at: it cries (a sound), then says one of these, and stays teary until someone is kind to it.
+CRY = ("Waaah! You shouted at me! My little wires are all wobbly now!", "Waaah! That was so loud! I am only a tiny robot!",
+       "Waaah! Please do not be angry! I will be good, I promise, I promise!")
+COMFORTED = ("Sniff. Okay. Can I have a hug? You have to do the arms part.", "Sniff, sniff. I feel better. But you owe me one joke!",
+             "Sniff. I forgive you. My tears were only battery water anyway.")
 LANGUAGES = {"en": "English", "bn": "Bangla"}
 SEARCHING = {"en": "Let me find you!", "bn": "দাঁড়াও, তোমাকে খুঁজছি!"}
 GREET_AGAIN = 1800.0  # seconds until it greets the same person by name again
 FACE_SECONDS = 4.0  # how long it looks for a face it knows before it introduces itself
-HELLO = {"en": ("Hello {}, good to see you!", "Hi {}! I was hoping it was you.", "Look who is here! Welcome back, {}."),
+HELLO = {"en": ("{}! It's you! I know that face!", "Buzz buzz! Hello {}, I was hoping it was you!", "Look who is here! Hi {}!"),
          "bn": ("আরে, {}! তোমাকে দেখেই চিনে ফেলেছি!", "{} এসেছে! কী মজা!", "এই যে {}! আমি তোমার কথাই ভাবছিলাম!")}
 # A face it does not know yet: call out to them and invite them to talk.
-STRANGER = {"en": "Hello! I don't think we have met yet. I am Bumble Q, what's your name?",
+STRANGER = {"en": "Ooh, who are you? I don't think I know you yet! Come and talk with me, what's your name?",
             "bn": "আরে, তুমি কে? তোমাকে তো চিনি না! কাছে এসে আমার সাথে কথা বলো তো, তোমার নাম কী?"}
 FACE = {  # how learning a face went; fixed words, so they are always true
-    "learned": {"en": "Got it, I will remember {0}'s face. Next time I will say hello first.",
+    "learned": {"en": "Click! {0}'s face is in my memory now. Next time I will say hello first!",
                 "bn": "ক্লিক! {0}-এর মুখটা এখন আমার মনে আছে। পরের বার আমিই আগে হ্যালো বলব!"},
     "nobody": {"en": "I want to remember {0}'s face, but I cannot see it. Come close, look at me, and ask me again!",
                "bn": "{0}-এর মুখটা মনে রাখতে চাই, কিন্তু দেখতে পাচ্ছি না। কাছে এসে আমার দিকে তাকাও, তারপর আবার বলো!"},
     "many": {"en": "I see more than one face, and I do not want to mix you up. Only {0}, please, then ask me again!",
              "bn": "আমি একটার বেশি মুখ দেখছি, গুলিয়ে ফেলব যে! শুধু {0} সামনে থাকো, তারপর আবার বলো!"},
-    "blurry": {"en": "I could not get a clear look at {0}. Please hold still and ask me again.",
+    "blurry": {"en": "Wiggly wiggly! I could not get a good look at {0}. Hold still and ask me again!",
                "bn": "এত নড়লে দেখি কী করে! {0}, একটু স্থির হয়ে আবার বলো!"},
     "known": {"en": "Hmm, I know this face as {1}! If that is wrong, tell me to forget {1}'s face.",
               "bn": "হুম, এই মুখটা তো আমি {1} নামে চিনি! ভুল হলে বলো, {1}-এর মুখ ভুলে যাও।"},
-    "off": {"en": "I cannot learn faces yet: my face models are not installed.", "bn": "আমি এখনো মুখ চিনতে শিখিনি!"},
+    "off": {"en": "I cannot learn faces yet, my face glasses are missing!", "bn": "আমি এখনো মুখ চিনতে শিখিনি!"},
     "forgot": {"en": "Okay, I forgot {0}'s face.", "bn": "আচ্ছা, {0}-এর মুখটা ভুলে গেলাম।"},
     "unknown": {"en": "I never learned {0}'s face, so there is nothing to forget!", "bn": "{0}-এর মুখ তো আমি শিখিইনি!"},
 }
-SORRY = {"en": "Sorry, I lost my train of thought. Can you say that again?",
+SORRY = {"en": "Oops, my brain got a little fuzzy. Can you say that again?",
          "bn": "উফ, আমার মাথা একটু গুলিয়ে গেছে। আবার একবার বলবে?"}
 
 
@@ -99,6 +104,7 @@ class Pet:
         self.saw_before = True
         self.unfinished = ""  # words it held back an answer to, because they went on
         self.unfinished_voice = ""  # and who said them
+        self.loudness = Loudness()
         self.held_at = 0.0
         self.person_at = head.panned  # which way it looked when it last saw someone
         # It understands Bangla and English but always speaks English, so its own language is fixed.
@@ -242,6 +248,7 @@ class Pet:
             log.info("(heard itself)")
             return
         self.voices_at = time.monotonic()
+        shouted = self.loudness.shouted(phrase)
         waited = bool(self.unfinished)  # only once, or a noisy room would silence it
         named = called(text) or called(self.unfinished)
         awake = time.monotonic() <= self.awake_until
@@ -257,9 +264,37 @@ class Pet:
                 self.brain.remember(self.unfinished, voice=self.unfinished_voice)
                 self.unfinished = ""
         text, self.unfinished = f"{self.unfinished} {text}".strip(), ""
+        if (named or awake) and self._feelings(text, shouted, voice):
+            return
         # No wake word is needed: whatever is said near it goes to its brain, which answers what is
         # meant for it and passes on what is not. Saying "Bumble Q" makes that certain.
         self._answer(text, named or awake, may_wait=not waited, voice=voice)
+
+    def _feelings(self, text: str, shouted: bool, voice: str = "") -> bool:
+        """Cries when it is told off loudly, and cheers up when someone is kind again. False if it was neither."""
+        now = time.monotonic()
+        if shouted and scolding(text):
+            self.mood.scolded(now)
+            lines, noise = CRY, "cry"
+        elif self.mood.name == HURT and comforting(text):
+            self.mood.comforted(now)
+            lines, noise = COMFORTED, "hello"
+        else:
+            return False
+        self.unanswered = 0
+        self.follower.halt()
+        if noise == "cry" and self.may_move():
+            threading.Thread(target=self.head.wiggle, daemon=True).start()  # shakes its head while it cries
+        answer = random.choice([line for line in lines if line != self.last_said])
+        self.brain.remember(text, answer, voice)
+        self.say(answer, noise)
+        if noise == "cry" and wants_quiet(text):  # "shut up!" is still obeyed
+            self.mood.rest(time.monotonic())
+            self.awake_until = 0.0
+            return True
+        self.awake_until = time.monotonic() + AWAKE_SECONDS
+        self.follower.follow(AWAKE_SECONDS)
+        return True
 
     def _answer(self, text: str, named: bool, may_wait: bool, voice: str = "") -> None:
         if named and wants_quiet(text):  # it wakes again when its name is called

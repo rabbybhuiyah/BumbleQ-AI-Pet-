@@ -7,10 +7,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pet import idle, main, settings, sight, sounds, status, voice
-from pet.camera import Head
+from pet import ears, idle, main, settings, sight, sounds, status, voice
+from pet.camera import SPEAKER_RATE, Head
 from pet.ears import TAP
-from pet.mood import ALERT, ALERT_SECONDS, CURIOUS, HAPPY, SLEEPY, STYLES, Mood
+from pet.mood import ALERT, ALERT_SECONDS, CURIOUS, HAPPY, HURT, SLEEPY, STYLES, Mood
 
 
 def test_mood_follows_the_transition_rules():
@@ -463,3 +463,83 @@ def test_keeps_a_turn_its_brain_could_not_answer(body):
     fake.talk = talk
     pet.heard("Bumble Q, my word is turtle")
     assert fake.kept == [("Voice 2, Claude", "Bumble Q, my word is turtle", main.SORRY["en"])]
+
+
+def talk(level, seconds=1.0):
+    return (np.random.default_rng(3).standard_normal(int(16000 * seconds)) * level).astype(np.float32)
+
+
+def test_a_loud_scolding_makes_it_cry_until_someone_is_kind(body):
+    pet, fake, clock = body
+    for _ in range(4):
+        pet.loudness.shouted(talk(0.05))
+    pet.loudness.shouted = lambda phrase: True
+    pet.heard("Bumble Q, you are a bad robot!")
+    cry, (words, *_), *_ = spoken(fake)
+    assert np.array_equal(cry, sounds.sound("cry")) and words in " ".join(main.CRY)
+    assert pet.mood.name == HURT and "wiggle" in fake.did
+    pet.loudness.shouted = lambda phrase: False
+    pet.heard("what is two plus two?")  # just talking does not cheer it up
+    assert pet.mood.name == HURT
+    fake.did.clear()
+    pet.heard("I am sorry, do not cry")
+    assert pet.mood.name == HAPPY and spoken(fake)[1][0] in " ".join(main.COMFORTED)
+
+
+def test_scolding_words_said_calmly_or_shouting_something_else_do_not_make_it_cry(body):
+    pet, fake, _ = body
+    pet.loudness.shouted = lambda phrase: False
+    pet.heard("Bumble Q, that was a stupid film")
+    pet.loudness.shouted = lambda phrase: True
+    pet.heard("Bumble Q, come here!")
+    assert pet.mood.name == HAPPY
+
+
+def test_shouting_at_someone_else_does_not_make_it_cry(body):
+    pet, _, _ = body
+    pet.loudness.shouted = lambda phrase: True
+    pet.heard("that is a stupid idea")  # neither called nor in a talk
+    assert pet.mood.name != HURT
+
+
+def test_shut_up_makes_it_cry_and_is_still_obeyed(body):
+    pet, _, _ = body
+    pet.loudness.shouted = lambda phrase: True
+    pet.heard("Bumble Q, shut up!")
+    assert pet.mood.resting and pet.awake_until == 0.0
+
+
+def test_tears_dry_by_themselves():
+    mood = Mood(0.0)
+    mood.scolded(1.0)
+    mood.noticed(50.0, new=True)
+    mood.update(80.0)
+    assert mood.name == HURT
+    mood.update(92.0)
+    assert mood.name == CURIOUS
+
+
+def test_a_shout_is_told_from_talking_by_what_is_usual_here():
+    ears_ = ears.Loudness()
+    assert not any(ears_.shouted(talk(0.05)) for _ in range(5))
+    assert ears_.shouted(talk(0.12)) and not ears_.shouted(talk(0.06))
+    quiet = ears.Loudness()
+    assert not any(quiet.shouted(talk(level)) for level in (0.01, 0.01, 0.01, 0.03))  # louder, but still quiet
+
+
+@pytest.mark.parametrize("words, scold, kind", [
+    ("You are so annoying!", True, False), ("stop crying", True, True), ("তুমি খুব খারাপ!", True, False), ("একদম চুপ!", True, False),
+    ("good boy", False, True), ("সরি, কেঁদো না", False, True), ("no, thank you", False, False), ("what a bad day", False, False),
+    ("I know, no problem", False, False)])
+def test_scolding_and_kind_words(words, scold, kind):
+    assert ears.scolding(words) is scold and ears.comforting(words) is kind
+
+
+def test_the_crying_fits_the_speaker():
+    cry = sounds.sound("cry")
+    assert cry.dtype == np.int16 and 2.5 < len(cry) / SPEAKER_RATE < 4.5 and 8000 < np.abs(cry).max() < 32000
+
+
+def test_every_mood_can_move_about():
+    for name in STYLES:
+        idle.Idle(0.0).pick(name, True)

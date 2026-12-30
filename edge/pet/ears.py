@@ -39,6 +39,52 @@ def wants_quiet(text: str) -> bool:
     return len(text.split()) <= 6 and bool(_QUIET.search(text))
 
 
+_SCOLD = re.compile(
+    r"\bbad (?:boy|robot|dog|bee|bumble\w*)|\bnaughty\b|\bstupid\b|\bidiot\b|\bshut up\b|\bstop (?:it|that|crying)\b|\bhow dare you\b"
+    r"|\byou(?:'re| are)(?: \w+)? (?:bad|dumb|useless|annoying|terrible)\b|\bi(?:'m| am)(?: \w+)? (?:angry|mad)\b"
+    r"|\bwhat(?:'s| is) wrong with you\b|\bdon'?t (?:ever )?do that\b|\bno\W+no\b"
+    r"|বোকা|গাধা|দুষ্টু|বেয়াদব|বেয়াদব|ফাজিল|পাজি|বদমাশ|বদমাইশ|চুপ কর|একদম চুপ|খারাপ (?:ছেলে|রোবট|বাচ্চা)|তুমি (?:খুব |অনেক )?খারাপ"
+    r"|রাগ (?:কর|হ)|মাইর|কথা শো(?:ন|নো) না", re.I)
+_COMFORT = re.compile(
+    r"\bsorry\b|\bgood (?:boy|robot|bee|bumble\w*)|\bi love you\b|\b(?:don'?t|do not|stop) cry|\bit(?:'s| is) (?:ok|okay|all right|alright)\b"
+    r"|\bnot (?:bad|stupid|angry|mad)\b|\bproud of you\b"
+    r"|সরি|স্যরি|দুঃখিত|মাফ কর|কাঁদে না|কেঁদো না|কাঁদিস না|কান্না ক\S* না|ভালো (?:ছেলে|রোবট|বাচ্চা)|ভালোবাসি|আদর|লক্ষ্মী|সোনা", re.I)
+
+
+def scolding(text: str) -> bool:
+    """Whether the words tell the pet off. Said calmly they do no harm; see Loudness."""
+    return bool(_SCOLD.search(text))
+
+
+def comforting(text: str) -> bool:
+    """Whether the words are kind, or say sorry."""
+    return bool(_COMFORT.search(text))
+
+
+class Loudness:
+    """Tells a shout from talking by comparing with how loud the last phrases were, since every room and
+    camera is different."""
+
+    SHOUT = 1.6  # times as loud as usual
+    FLOOR = 0.04  # never a shout below this
+    UNKNOWN = 0.12  # what counts as one before it has heard anyone talk
+
+    def __init__(self) -> None:
+        self._usual: deque[float] = deque(maxlen=20)
+
+    def shouted(self, phrase) -> bool:
+        if not isinstance(phrase, np.ndarray) or len(phrase) < RATE // 10:
+            return False
+        step = RATE // 20
+        parts = phrase[:len(phrase) // step * step].reshape(-1, step)
+        level = float(np.percentile(np.sqrt(np.mean(parts ** 2, axis=1)), 80))  # its loud parts, not the silence around
+        usual = float(np.median(self._usual)) if len(self._usual) >= 3 else self.UNKNOWN / self.SHOUT
+        shout = level >= max(self.FLOOR, self.SHOUT * usual)
+        log.info("loudness %.3f, usual %.3f%s", level, usual, ", a shout" if shout else "")
+        self._usual.append(min(level, self.SHOUT * usual) if len(self._usual) >= 3 else level)  # shouting must not become usual at once
+        return shout
+
+
 _FILLERS = re.compile(r"(?:hey|oi|ওই|এই|আরে|হে)", re.I)  # "hello" or "hi" alone is worth an answer
 
 

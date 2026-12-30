@@ -16,7 +16,39 @@ SOUNDS = {
 
 def sound(name: str) -> np.ndarray:
     """The sound as 16-bit audio for the camera's speaker."""
+    if name == "cry":
+        return _cry()
     return np.concatenate([_note(*note) for note in SOUNDS[name]])
+
+
+def _cry() -> np.ndarray:
+    """A baby crying: wails that rise and fall, with a sob for breath before each."""
+    parts = []
+    for top, seconds in ((560, 0.75), (610, 0.95), (520, 1.1)):
+        parts += [_sob(), _wail(top, seconds)]
+    return np.concatenate(parts)
+
+
+def _wail(top: float, seconds: float) -> np.ndarray:
+    n = int(seconds * SPEAKER_RATE)
+    t = np.arange(n) / SPEAKER_RATE
+    pitch = np.interp(t / seconds, (0, 0.2, 0.6, 1), (0.68 * top, top, 0.93 * top, 0.6 * top))
+    pitch *= 1 + 0.025 * np.sin(2 * np.pi * 7 * t)  # the quiver in the voice
+    phase = 2 * np.pi * np.cumsum(pitch) / SPEAKER_RATE
+    # The overtones of an open mouth ("aah") are strongest near 1100 and 2800 Hz.
+    wave = np.zeros(n)
+    for k in range(1, 7):
+        at = k * pitch
+        weight = 0.35 / k + np.exp(-(((at - 1100) / 450) ** 2)) + 0.5 * np.exp(-(((at - 2800) / 500) ** 2))
+        wave += np.where(at < 3700, weight, 0) * np.sin(k * phase)
+    wave *= np.interp(t / seconds, (0, 0.1, 0.7, 1), (0, 1, 0.85, 0)) * (1 - 0.2 * np.sin(2 * np.pi * 11 * t) ** 2)
+    return (wave / np.abs(wave).max() * 1.4 * LOUDNESS).astype(np.int16)
+
+
+def _sob() -> np.ndarray:
+    n = int(0.16 * SPEAKER_RATE)
+    breath = np.random.default_rng(1).standard_normal(n) * np.sin(np.linspace(0, np.pi, n)) ** 2
+    return np.concatenate([(breath * 0.09 * LOUDNESS).astype(np.int16), np.zeros(int(0.05 * SPEAKER_RATE), np.int16)])
 
 
 def _note(start: float, end: float, seconds: float) -> np.ndarray:
