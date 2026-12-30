@@ -9,7 +9,7 @@ from pathlib import Path
 
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 FIELDS = {"DEEPSEEK_API_KEY": "DeepSeek API key", "RV_DEVICE_TOKEN": "Dashboard device token (rvd_...)",
-          "ELEVENLABS_API_KEY": "ElevenLabs API key (Bumble Q's kid voice)"}
+          "ELEVENLABS_API_KEY": "ElevenLabs API key (Bumble Q's other voice)"}
 
 
 def load(path: Path = ENV_FILE) -> dict[str, str]:

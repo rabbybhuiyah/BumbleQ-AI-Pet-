@@ -21,10 +21,10 @@ class Style:
 
 
 STYLES = {
-    HAPPY: Style("happy and playful", "#ffb703", 4, 10, (12, 25)),
-    CURIOUS: Style("curious, full of little questions", "#3a86ff", 0, 0, (15, 35)),
-    ALERT: Style("alert and excited, you just noticed something", "#ff4d6d", 8, 5, (10, 20)),
-    SLEEPY: Style("sleepy and slow, you were dozing until just now", "#7b6fa0", -15, -10, (120, 240)),
+    HAPPY: Style("happy, warm and good-humoured", "#ffb703", 4, 10, (12, 25)),
+    CURIOUS: Style("calm, curious and attentive", "#3a86ff", 0, 0, (15, 35)),
+    ALERT: Style("alert and interested, you just noticed something", "#ff4d6d", 8, 5, (10, 20)),
+    SLEEPY: Style("a little sleepy, you were dozing until just now, but you still think clearly", "#7b6fa0", -15, -10, (120, 240)),
 }
 
 

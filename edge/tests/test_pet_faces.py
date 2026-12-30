@@ -179,7 +179,7 @@ def test_a_friend_is_called_by_name_not_introduced(body):  # noqa: F811
 
 
 @pytest.mark.parametrize("how, wish, words, expected", [
-    ("learned", {"name": "Mitu", "bangla": "মিতু"}, "remember her face", "Click! Mitu's face"),
+    ("learned", {"name": "Mitu", "bangla": "মিতু"}, "remember her face", "I will remember Mitu's face"),
     ("many", {"name": "Mitu", "bangla": "মিতু"}, "ওর মুখটা মনে রাখো", "Only Mitu, please"),
     ("Rabby", {"name": "Mitu", "bangla": ""}, "remember her face", "I know this face as Rabby!"),
     ("", {"forget": "Mitu"}, "forget her face", "I forgot Mitu's face"),
