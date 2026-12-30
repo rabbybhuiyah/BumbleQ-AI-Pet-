@@ -5,7 +5,7 @@
 
 Speech and voices are recognised on this computer. The words, a label for the voice ("Voice 2,
 Claude") and the names of what it sees go to DeepSeek with what it remembers, and its replies are spoken
-by a kid's voice from ElevenLabs. Bangla is its first language.
+by Microsoft's voice service, or ElevenLabs if that is switched on (see pet.voice).
 """
 from __future__ import annotations
 
