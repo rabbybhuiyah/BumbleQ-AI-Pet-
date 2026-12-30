@@ -360,7 +360,7 @@ function People({ pet, owner, act }: { pet: Pet; owner: boolean; act: Act }) {
               <b>{p.name}</b>{p.bn && p.bn !== p.name && ` (${p.bn})`}{p.owner && <i className="chip friend">my owner</i>}
               <small>{[p.face && "I know the face", p.voice && "I know the voice", `${p.facts.length} ${p.facts.length === 1 ? "memory" : "memories"}`, p.last && `last met ${p.last}`].filter(Boolean).join(", ")}</small>
             </span>
-            {pet.known && !p.owner && <button disabled={!owner} onClick={() => act("owner", { text: p.name })}>Is my owner</button>}
+            {pet.known && !p.owner && <button disabled={!owner} onClick={() => act("owner", { text: p.name })}>Make my owner</button>}
             <Sure label="Forget" sure="Forget everything?" about={p.name} disabled={!owner} onSure={() => act(pet.known ? "forget-person" : "forget-face", { text: p.name })} />
           </li>
         ))}

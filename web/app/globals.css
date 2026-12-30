@@ -207,6 +207,7 @@ tr:last-child td { border-bottom: 0; }
 .memories li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .memories li:last-child { border: 0; } .memories span { min-width: 0; overflow-wrap: anywhere; } .memories small { display: block; color: var(--text-3); } .memories button { flex: none; }
 .chips button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.chips + input[type="search"] { margin-top: 12px; } .memories + .chips { margin-top: 14px; }
 .edit { flex: 1; margin: 0; } .fine { margin-top: 10px; } .memories li > span { flex: 1; } .people .chip { margin-left: 8px; font-style: normal; font-size: 12px; padding: 2px 9px; }
 .big { font-size: 56px; font-weight: 700; line-height: 1; margin-bottom: 6px; }
 .switch, .slider > span { display: flex; justify-content: space-between; align-items: center; gap: 16px; }

@@ -101,7 +101,8 @@ people are not blurred in it. A local webcam can only be opened once, so
 
 `edge/pet` turns an ONVIF pan-tilt camera with a speaker into a talking pet. Say
 "Bumble Q" to talk to it; it looks at you while you talk and introduces itself
-when someone arrives. A tap on its head gets a playful complaint: it listens for a
+when someone arrives. A tap on its head is a phone call: one and it answers, two and it
+complains, three and it hangs up and sulks until someone says sorry. It listens for a
 short knock and checks that its own picture shook at the same moment (the agent's
 live view on this computer), so a clap or a sharp word does not count, and "stop"
 or "চুপ করো" sends it back to waiting for its wake word. The first start downloads
@@ -141,16 +142,25 @@ waits if you go on talking, and listens for 30 seconds after each answer without
 its name. It cannot hear you interrupt: the camera turns its microphone off while its
 speaker plays.
 
-**Memory.** What you teach it (names, likes, birthdays, what things are) is kept in
-`edge/pet-memory.json`, so it still knows it after a restart. Tell it to forget something, correct
-it by saying what is right, or edit the file; changes count at once. The file is not in git. It
-goes to DeepSeek with every chat, so do not teach it secrets. Now and then it asks a question of its own.
+**Hearing.** It is deaf while it speaks and until its voice has faded, and drops scraps of its own words after that. Speech that could
+be English or Bangla is written down both ways, and the surer one counts. For a better microphone than the camera's, put its address in
+`edge/.env` as `PET_MIC=...` (any sound stream ffmpeg can open, such as one from a Raspberry Pi); taps are still heard on the camera.
 
-**Faces.** Run `python -m pet.faces` once (two free models, 39 MB). Then say "this is Mitu, remember her
-face" with only that person in front of it; it says how it went, greets them by name from then on, and
-forgets with "forget Mitu's face". Recognition runs on this computer: no picture is saved or sent.
-`edge/pet-faces.json` holds numbers for each face, and is not in git. The names of people it recognises do go to
-DeepSeek with a chat. It can be wrong, and a photo can fool it, so never use it as a lock. Ask people before it learns them.
+**Measuring the camera.** With Bumble Q closed, `python -m pet.measure` finds out whether the head obeys low and changing speeds and how
+late the pet's voice comes back. Without it, the head makes plain single moves instead of gliding. `python -m pet.measure button` also tells what the call button does.
+
+**People.** It asks somebody new for their name, says it back, and asks whether it may remember their face and voice. Only after a yes are
+they kept, in `edge/pet-people.json` and `edge/pet-faces.json`, as numbers and never as pictures or sound, and not in git. A voice gets the name of a face only when
+that face was alone in view several times. It can be wrong, and a photo can fool it, so never use it as a lock.
+Run `python -m pet.faces` once for the two face models (39 MB).
+
+**Memory.** What you teach it is kept in `edge/pet-memory.json`, and short summaries of past talks in `edge/pet-talks.json`. A fact belongs to a person or to
+the home; private ones are only told to that person, alone. "What do you know about me?", "Forget that" and "Forget me" work by voice.
+Your words go to DeepSeek with the few memories that fit the moment, so do not teach it secrets. The memory from before people had
+records is copied to `edge/pet-memory.before-people.json` the first time it changes.
+
+**Raspberry Pi.** `start-bumble-q.ps1` also keeps `link-pi.cmd` running, which connects a dashboard on a Pi whenever it is switched on. It needs an SSH key.
+Set `BUMBLE_PI=user@address` in `edge/.env` for another Pi, or `BUMBLE_PI=off` for none.
 
 **Moods.** Touch and conversation make it happy; an arrival, a new thing in view or
 movement after a nap makes it alert, then curious; five minutes with nothing happening
@@ -166,7 +176,7 @@ and faces while you show it to someone.
 **Habits** live in `edge/pet.json` (optional, applied within seconds, no restart):
 
 ```json
-{"idle_motion": true, "chatty": true, "chat_every": 75, "sounds": true, "sleepy_after": 300, "happy_for": 90, "tap_shift": 0.2}
+{"idle_motion": true, "chatty": true, "fidget_every": 6, "chat_every": 75, "sounds": true, "sleepy_after": 300, "happy_for": 90, "tap_shift": 0.2}
 ```
 
 When it sees someone and nobody has spoken for a while, it says something by itself

@@ -13,7 +13,6 @@ import re
 import sys
 import threading
 import time
-import urllib.error
 from pathlib import Path
 from urllib.parse import urlsplit
 
