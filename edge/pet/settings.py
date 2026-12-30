@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
 from dataclasses import dataclass, fields
 from pathlib import Path
 
@@ -53,6 +54,28 @@ def parse(text: str) -> Settings:
     if given:
         log.warning("pet.json: unknown settings %s", ", ".join(sorted(given)))
     return Settings(**good)
+
+
+def save(changes: dict, path: Path = FILE) -> Settings:
+    """Changes some habits and keeps the rest. Raises ValueError, and saves nothing, if one of them is unusable."""
+    known = {field.name for field in fields(Settings)}
+    if not changes or set(changes) - known:
+        raise ValueError("unknown setting")
+    for name, value in changes.items():
+        if name in LIMITS:
+            low, high = LIMITS[name]
+            if type(value) not in (int, float) or not low <= value <= high:
+                raise ValueError(name)
+        elif not isinstance(value, bool):
+            raise ValueError(name)
+    try:
+        before = vars(parse(path.read_text(encoding="utf-8-sig")))
+    except FileNotFoundError:
+        before = {}
+    fresh = path.with_suffix(".new")
+    fresh.write_text(json.dumps({**before, **changes}, indent=1), encoding="utf-8")
+    os.replace(fresh, path)
+    return Settings(**{**before, **changes})
 
 
 class Live:

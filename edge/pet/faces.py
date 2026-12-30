@@ -136,6 +136,10 @@ class Faces:
         looks = [names for when, names in list(self._looks) if time.monotonic() - when <= FRESH]
         return [(p["name"], p["bn"]) for p in self._people if sum(p["name"] in names for names in looks) >= 2]
 
+    def known(self) -> list[tuple[str, str]]:
+        """Everyone whose face it remembers, as (name, name in Bangla script)."""
+        return [(p["name"], p["bn"]) for p in self._people]
+
     def strangers(self) -> int:
         """How many faces it saw but does not know, in its last look."""
         looks = list(self._looks)

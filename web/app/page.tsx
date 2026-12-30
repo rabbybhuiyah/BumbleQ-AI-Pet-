@@ -14,7 +14,7 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (stores.data && stores.data.length > 0) router.replace(`/stores/${stores.data[0].id}`);
+    if (stores.data && stores.data.length > 0) router.replace(`/stores/${stores.data[0].id}/bumble`);
   }, [stores.data, router]);
 
   if (!stores.data || stores.data.length > 0) return null;

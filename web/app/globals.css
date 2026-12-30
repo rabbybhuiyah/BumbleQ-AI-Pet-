@@ -154,3 +154,82 @@ tr:last-child td { border-bottom: 0; }
 .pad { display: grid; width: max-content; gap: 6px; grid-template: ". up ." 44px "left . right" 44px ". down ." 44px / 44px 44px 44px; }
 .pad button { padding: 0; }
 @media (max-width: 800px) { .wall-4, .wall-9 { grid-template-columns: 1fr; } }
+
+/* Bumble Q's own page */
+:root { --mood-happy: #f0a92e; --mood-curious: #3a86ff; --mood-alert: #e8590c; --mood-sleepy: #8d80ad; --mood-hurt: #2ba4c9; }
+.mood-happy { background: var(--mood-happy); } .mood-curious { background: var(--mood-curious); } .mood-alert { background: var(--mood-alert); }
+.mood-sleepy { background: var(--mood-sleepy); } .mood-hurt { background: var(--mood-hurt); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.guest-note { margin-bottom: 14px; }
+.stagecard { display: grid; grid-template-columns: minmax(180px, 300px) 1fr; align-items: center; gap: 12px 36px; padding: 28px 32px; border-radius: 28px; background: #2b1a4a; color: #fff6e3; box-shadow: inset 0 -8px 0 var(--mood, #8d80ad); transition: box-shadow 0.6s; }
+.stagecard.is-happy { --mood: var(--mood-happy); } .stagecard.is-curious { --mood: var(--mood-curious); } .stagecard.is-alert { --mood: var(--mood-alert); } .stagecard.is-hurt { --mood: var(--mood-hurt); }
+.stagetext { min-width: 0; }
+.stagetext h2 { font-size: clamp(24px, 3.4vw, 40px); line-height: 1.15; letter-spacing: -0.02em; margin: 6px 0 12px; overflow-wrap: anywhere; }
+.stagetext p { color: #d9cdee; max-width: 52ch; }
+.stagetext .now { color: #fff6e3; font-weight: 600; }
+.stagetext .dot.on { background: var(--mood); }
+.stagetext .poke-hint { margin-top: 12px; }
+.poke, .poke:hover { border: 0; background: none; padding: 0; color: #fff6e3; border-radius: 28px; }
+.poke:disabled { opacity: 1; }
+.poke:not(:disabled):active .bumble { transform: scale(0.94) rotate(-4deg); }
+.bumble { display: block; width: 100%; height: auto; overflow: visible; transition: transform 0.15s; }
+.bumble .ear { fill: #6b43b5; transform-box: fill-box; transition: transform 0.5s; }
+.bumble .ear.left { transform-origin: 90% 0; } .bumble .ear.right { transform-origin: 10% 0; }
+.bumble.is-alert .ear.left { transform: rotate(38deg); } .bumble.is-alert .ear.right { transform: rotate(-38deg); }
+.bumble.is-hurt .ear.left { transform: rotate(-14deg); } .bumble.is-hurt .ear.right { transform: rotate(14deg); }
+.bumble .pupil { transition: transform 0.12s; }
+.bumble .mouth, .bumble .eye { transform-box: fill-box; transform-origin: center; }
+@media (prefers-reduced-motion: no-preference) {
+  .bumble.awake .eye { animation: blink 5s infinite; }
+  .bumble.is-happy .tail { transform-origin: 78px 71px; animation: wag 0.5s ease-in-out infinite alternate; }
+  .bumble.speaks .mouth { animation: chatter 0.22s ease-in-out infinite alternate; }
+  .bumble .tear { animation: drip 1.5s ease-in infinite; } .bumble .tear.late { animation-delay: 0.7s; }
+  .bumble .snore { animation: snore 3s ease-in-out infinite; }
+  .thinking i { animation: snore 1s infinite; } .thinking i:nth-child(2) { animation-delay: 0.2s; } .thinking i:nth-child(3) { animation-delay: 0.4s; }
+}
+@keyframes wag { from { transform: rotate(-9deg); } to { transform: rotate(12deg); } }
+@keyframes chatter { from { transform: scaleY(0.7); } to { transform: scaleY(1.7); } }
+@keyframes drip { from { transform: translateY(-2px); opacity: 1; } 80% { opacity: 1; } to { transform: translateY(24px); opacity: 0; } }
+@keyframes snore { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+.live-err { min-height: 20px; margin: 8px 0; }
+.bumble-grid { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; margin-bottom: 16px; }
+.bumble-grid h2, .how h2 { font-size: 18px; margin-bottom: 12px; }
+.stack { display: grid; gap: 16px; min-width: 0; } .stack.tight { gap: 6px; }
+.bumble-grid button, .bumble-grid input:not([type="checkbox"]):not([type="range"]) { min-height: 44px; }
+.chips + h2, .memories + h2 { margin-top: 20px; }
+.chip { background: var(--surface-2); border-radius: 999px; padding: 5px 12px; font-size: 14px; }
+.chip.friend { background: var(--honey); color: #22163a; font-weight: 600; }
+.chat { display: flex; flex-direction: column; }
+.talk { list-style: none; margin: 0 0 14px; padding: 0; height: 290px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.talk li { max-width: 85%; padding: 9px 13px; border-radius: 16px; overflow-wrap: anywhere; }
+.talk li.empty { margin: auto; }
+.talk .his { align-self: flex-start; background: var(--surface-2); border-bottom-left-radius: 4px; }
+.talk .yours { align-self: flex-end; background: var(--accent); color: var(--accent-ink); border-bottom-right-radius: 4px; }
+.talk .who { display: block; font-size: 12px; opacity: 0.85; }
+.thinking i { display: inline-block; width: 7px; height: 7px; margin: 4px 2px; border-radius: 50%; background: currentColor; }
+.send { flex-wrap: nowrap; margin: 10px 0; } .send input { min-width: 0; } .send button { white-space: nowrap; }
+.headmoves { display: flex; gap: 28px; align-items: center; flex-wrap: wrap; }
+.how { margin-bottom: 16px; }
+.how ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 0 20px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.how li { border-top: 5px solid var(--border); padding-top: 10px; transition: border-color 0.3s; }
+.how li.on { border-color: var(--honey); }
+.how b { display: block; font-size: 16px; } .how span { color: var(--text-2); font-size: 14px; }
+.eyeview { position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: #0d0915; margin-bottom: 12px; }
+.eyeview img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.eyeview span { position: absolute; inset: 0; display: grid; place-items: center; color: #cabfdd; }
+.moodbar { display: flex; height: 44px; border-radius: 12px; overflow: hidden; } .moodbar i { flex-basis: 2px; flex-shrink: 1; min-width: 0; }
+.moodlist { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 8px; }
+.moodlist li { display: flex; align-items: center; gap: 10px; } .moodlist i { width: 14px; height: 14px; border-radius: 50%; } .moodlist span { margin-left: auto; }
+.memories { list-style: none; margin: 6px 0 0; padding: 0; max-height: 300px; overflow-y: auto; }
+.memories li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.memories li:last-child { border: 0; } .memories span { min-width: 0; overflow-wrap: anywhere; } .memories small { display: block; color: var(--text-3); } .memories button { flex: none; }
+.big { font-size: 56px; font-weight: 700; line-height: 1; margin-bottom: 6px; }
+.switch, .slider > span { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.switch { padding: 10px 0; min-height: 44px; cursor: pointer; } .switch b { display: block; color: var(--text); font-size: 15px; }
+.switch input { appearance: none; flex: none; width: 48px; height: 28px; padding: 0; border-radius: 99px; background: var(--text-3); border: 0; position: relative; cursor: pointer; transition: background 0.2s; }
+.switch input::after { content: ""; position: absolute; top: 4px; left: 4px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform 0.2s; }
+.switch input:checked { background: var(--accent); } .switch input:checked::after { transform: translateX(20px); }
+.slider { padding: 8px 0; } .slider b { color: var(--text); } .slider input { padding: 0; min-height: 32px; accent-color: var(--accent); }
+.main :focus-visible { outline: 3px solid var(--honey); outline-offset: 2px; }
+@media (max-width: 1000px) { .bumble-grid { grid-template-columns: minmax(0, 1fr); } .how ol { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } }
+@media (max-width: 620px) { .stagecard { grid-template-columns: 1fr; justify-items: center; text-align: center; padding: 20px 18px 28px; } .poke { width: 190px; } .how ol { grid-template-columns: 1fr; } }

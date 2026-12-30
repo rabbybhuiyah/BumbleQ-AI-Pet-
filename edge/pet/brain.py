@@ -200,6 +200,14 @@ class Brain:
                                             "bangla": bangla.strip()[:40] if isinstance(bangla, str) else ""}
             return learned, len(drop), {}
 
+    def correct(self, learn: str = "", forget: str = "") -> bool:
+        """The owner adds a fact, or removes one by its exact words. Whether anything changed."""
+        with self._learning:
+            numbers = [n for n, f in enumerate(self.memory.facts(), 1) if forget and f["fact"] == forget]
+            if forget and not numbers:
+                return False
+            return bool(self.memory.change([learn] if learn else [], numbers)) or bool(numbers)
+
     def _face_was_meant(self, new: list[str]) -> bool:
         """Whether the new words speak of a face, or answer the pet's question about one."""
         if any(_FACE.search(words) for words in new):

@@ -33,6 +33,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         )}
         {base && (
           <nav className="nav">
+            {link(`${base}/bumble`, "Bumble Q")}
             {link(base, "My day")}
             {link(`${base}/live`, "Live view")}
             <div className="label">My eyes</div>

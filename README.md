@@ -156,6 +156,13 @@ DeepSeek with a chat. It can be wrong, and a photo can fool it, so never use it 
 movement after a nap makes it alert, then curious; five minutes with nothing happening
 makes it sleepy. The mood changes its voice, its words and how often it moves by itself.
 
+A loud scolding makes it cry and sulk until someone is kind to it or a minute and a half has passed.
+
+The **Bumble Q** page of the dashboard is its own: its face and mood live, a chat, tricks, head moves, what it sees,
+its memories and faces, and its habits (saved in `edge/pet.json`). It talks straight to the pet on port 8091 of this
+computer, and only for someone signed in; changing anything needs the owner. **Guest view** hides the camera, talk, memories
+and faces while you show it to someone.
+
 **Habits** live in `edge/pet.json` (optional, applied within seconds, no restart):
 
 ```json
