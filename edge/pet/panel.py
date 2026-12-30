@@ -11,14 +11,17 @@ from collections.abc import Callable
 from agent.control import Guard, Refused
 
 from . import settings
+from .lines import Lines
 
 LONGEST = 300  # letters
 WAITING = 3  # orders that may wait at once
-ORDERS = {"scold", "sorry", "tickle", "sleep", "wake", "ring"}  # these need no words
+ORDERS = {"scold", "sorry", "tickle", "sleep", "wake", "ring", "dance"}  # these need no words
 
 
 class Panel:
-    def __init__(self, pet, camera_id: str, guard: Guard, private: Callable[[], bool] = lambda: False) -> None:
+    def __init__(self, pet, camera_id: str, guard: Guard, private: Callable[[], bool] = lambda: False,
+                 lines: Lines | None = None) -> None:
+        self.lines = lines or Lines()
         self._pet, self._camera, self._guard, self._private = pet, camera_id, guard, private
 
     def check(self, cookie: str | None, write: bool) -> None:
@@ -40,7 +43,7 @@ class Panel:
             "faces": [{"name": name, "bangla": bangla} for name, bangla in faces.known()] if faces else [],
             "here": [name for name, _ in faces.who()] if faces and not private else [],
             "limits": settings.LIMITS,
-            "people": self._people(faces), "summaries": pet.brain.talks.all(),
+            "known": self._people(faces), "summaries": pet.brain.talks.all(), "lines": self.lines.all(),
         }
 
     def _people(self, faces) -> list[dict]:
@@ -66,6 +69,12 @@ class Panel:
                 settings.save(given)
             except ValueError:
                 raise Refused(422, "That setting is not possible.") from None
+        elif what == "keep-line":
+            if not self.lines.keep(_words(given)):
+                raise Refused(409, "I have that one already, or my list is full.")
+        elif what == "drop-line":
+            if not self.lines.drop(_words(given)):
+                raise Refused(404, "That one is gone already.")
         elif what == "teach":
             if not pet.brain.correct(learn=_words(given)):
                 raise Refused(409, "I already know that.")

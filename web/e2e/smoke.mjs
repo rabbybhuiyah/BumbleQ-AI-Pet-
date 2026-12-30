@@ -1,10 +1,11 @@
 // End-to-end smoke test against a running stack with the demo seed loaded.
-//   node e2e/smoke.mjs [baseUrl] [screenshotDir]
+//   DEMO_PASSWORD=... node e2e/smoke.mjs [baseUrl] [screenshotDir]   (the password that seed_demo printed)
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
 
 const base = process.argv[2] ?? "http://localhost:3000";
 const shots = process.argv[3];
+if (!process.env.DEMO_PASSWORD) throw new Error("Set DEMO_PASSWORD to the password that seed_demo printed.");
 const check = (ok, what) => { if (!ok) throw new Error(`FAILED: ${what}`); console.log(`ok  ${what}`); };
 const shot = async (page, name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); };
 
@@ -23,7 +24,7 @@ await page.click("button.primary");
 await page.waitForSelector(".err");
 check((await page.textContent(".err")).includes("Wrong username or password"), "wrong password is rejected with a message");
 
-await page.fill("#password", "demo-password");
+await page.fill("#password", process.env.DEMO_PASSWORD);
 await page.click("button.primary");
 await page.waitForURL("**/stores/*");
 await page.waitForSelector(".chart svg path");

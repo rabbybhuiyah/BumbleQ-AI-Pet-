@@ -6,14 +6,19 @@ export type Mood = "happy" | "curious" | "alert" | "sleepy" | "hurt" | "annoyed"
 export type Doing = "listening" | "thinking" | "speaking" | "watching" | "resting";
 export type Habits = {
   idle_motion: boolean; chatty: boolean; sounds: boolean;
-  chat_every: number; sleepy_after: number; happy_for: number; tap_shift: number;
+  fidget_every?: number; chat_every: number; sleepy_after: number; happy_for: number; tap_shift: number;
+};
+export type Person = {
+  name: string; bn: string; first: string; last: string; face: boolean; voice: boolean; owner?: boolean; facts: string[];
 };
 export type Pet = {
   mood: Mood; resting: boolean; doing: Doing; saying: string; private: boolean; eyes: boolean; camera: string;
   sees: string[]; people: number; here: string[]; awake_seconds: number; replies: number; cries: number; taps: number;
   talk: { who: string; text: string; at: number }[]; moods: { mood: Mood; ago: number }[];
-  memories: { fact: string; since?: string }[]; faces: { name: string; bangla: string }[];
+  memories: { fact: string; since?: string; private?: boolean }[]; faces: { name: string; bangla: string }[];
   settings: Habits; limits: Record<string, [number, number]>;
+  // These are missing while an older Bumble Q is still running.
+  known?: Person[]; summaries?: { day: string; who: string[]; text: string }[]; lines?: string[];
 };
 
 async function call(path: string, init?: RequestInit): Promise<Response> {

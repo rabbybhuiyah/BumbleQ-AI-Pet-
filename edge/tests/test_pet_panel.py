@@ -7,6 +7,7 @@ import pytest
 from agent.control import Refused
 from pet import settings, status
 from pet.brain import Brain
+from pet.lines import Lines
 from pet.memory import Memory
 from pet.mood import HAPPY, HURT, SLEEPY
 from pet.panel import Panel
@@ -27,7 +28,7 @@ def panel(body, tmp_path, monkeypatch):  # noqa: F811
     pet.brain = Brain("key", post=lambda body: iter(["Ha! Hello."]), memory=Memory(tmp_path / "memory.json"))
     save = settings.save
     monkeypatch.setattr(settings, "save", lambda given: save(given, tmp_path / "pet.json"))
-    return Panel(pet, "cam", Door()), pet, fake
+    return Panel(pet, "cam", Door(), lines=Lines(tmp_path / "says.json")), pet, fake
 
 
 def test_orders_are_done_one_by_one_at_the_next_quiet_moment(panel):
@@ -125,3 +126,42 @@ def test_the_panel_needs_the_dashboard_and_a_sign_in(panel):
         assert "talk" not in pet.state() and "memories" not in pet.state()
     finally:
         server.shutdown()
+
+
+def test_announcements_are_kept_and_dropped(panel):
+    p, _, _ = panel
+    p.do("keep-line", {"text": "Dinner is  ready!"})
+    p.do("keep-line", {"text": "চা খেতে এসো!"})
+    assert p.state()["lines"] == ["Dinner is ready!", "চা খেতে এসো!"]
+    with pytest.raises(Refused):
+        p.do("keep-line", {"text": "Dinner is ready!"})
+    p.do("drop-line", {"text": "Dinner is ready!"})
+    assert p.state()["lines"] == ["চা খেতে এসো!"]
+    with pytest.raises(Refused):
+        p.do("drop-line", {"text": "Dinner is ready!"})
+
+
+def test_a_dance_ends_where_it_began(panel):
+    p, pet, fake = panel
+    p.do("dance", {})
+    pet.look_around()
+    turns = [d[1:] for d in fake.did if d[0] == "turn"]
+    assert len(turns) >= 6 and pet.replies == 1
+    assert sum(pan * s for pan, _, s in turns) == pytest.approx(0) and sum(tilt * s for _, tilt, s in turns) == pytest.approx(0)
+
+
+def test_the_new_habit_has_its_limit(panel):
+    p, pet, _ = panel
+    p.do("settings", {"fidget_every": 10})
+    pet.look_around()
+    assert pet.live.now.fidget_every == 10 and p.state()["limits"]["fidget_every"] == (4, 120)
+    with pytest.raises(Refused):
+        p.do("settings", {"fidget_every": 1})
+
+
+def test_the_raspberry_pi_still_finds_every_field_it_reads(panel):
+    p, _, _ = panel
+    assert {"mood", "light", "mood_seconds", "resting", "listening", "people", "eyes", "settings", "camera", "private", "doing", "saying", "sees",
+            "awake_seconds", "replies", "cries", "taps", "talk", "moods", "memories", "faces", "here", "limits"} <= set(p.state())
+    assert isinstance(p.state()["memories"], list) and isinstance(p.state()["faces"], list)
+    assert type(p.state()["people"]) is int  # how many it sees; who it knows is in "known"

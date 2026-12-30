@@ -3,14 +3,16 @@
 The numbers are generated, not measured. Run from api/:
     python -m scripts.seed_demo [--days 7]
 
-Prints the login and a device token; point the edge agent at the token to add
+Prints the login, with a new random password unless DEMO_PASSWORD is set, and a device token; point the edge agent at the token to add
 real measurements from a video on top.
 """
 from __future__ import annotations
 
 import argparse
 import math
+import os
 import random
+import secrets
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -23,7 +25,7 @@ from app.models import (
 )
 from app.security import hash_password, new_token, token_hash
 
-EMAIL, PASSWORD = "demo@retail-vision.dev", "demo-password"
+EMAIL = "demo@retail-vision.dev"
 ZONES = [
     ("line", "Front door", [[0.05, 0.5], [0.95, 0.5]]),
     ("area", "Sofa", [[0.3, 0.3], [0.7, 0.3], [0.7, 0.7], [0.3, 0.7]]),
@@ -47,6 +49,7 @@ def main() -> None:
     ap.add_argument("--days", type=int, default=7)
     ap.add_argument("--timezone", default="Asia/Dhaka")
     args = ap.parse_args()
+    password = os.environ.get("DEMO_PASSWORD") or secrets.token_urlsafe(12)  # never one that is in the repository
     rnd = random.Random(7)
     tz = ZoneInfo(args.timezone)
 
@@ -59,7 +62,7 @@ def main() -> None:
             db.flush()
 
         org = Organization(name="Bumble Q’s family")
-        user = User(email=EMAIL, password_hash=hash_password(PASSWORD))
+        user = User(email=EMAIL, password_hash=hash_password(password))
         db.add_all([org, user])
         db.flush()
         db.add(Membership(user_id=user.id, org_id=org.id, role="owner"))
@@ -121,7 +124,7 @@ def main() -> None:
         for hour, grid in heat.items():
             db.add(Heatmap(camera_id=camera.id, hour_start=hour, grid=grid))
         db.commit()
-        print(f"login:        {EMAIL} / {PASSWORD}")
+        print(f"login:        {EMAIL} / {password}")
         print(f"store:        {store.id}")
         print(f"camera:       {camera.id}")
         print(f"device token: {token}")

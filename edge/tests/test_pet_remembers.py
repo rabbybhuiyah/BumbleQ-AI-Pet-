@@ -256,15 +256,15 @@ def test_the_dashboard_shows_edits_and_forgets_people(home):
     p = Panel(pet, "cam", Door())
     state = p.state()
     assert {"talk", "memories", "faces", "here", "limits", "settings"} <= set(state) and {"fact", "since"} <= set(state["memories"][0])
-    rabby = next(x for x in state["people"] if x["name"] == "Rabby")
+    rabby = next(x for x in state["known"] if x["name"] == "Rabby")
     assert rabby["facts"] == ["Rabby likes tea.", "রাব্বি works in Dhaka."] and rabby["voice"]
-    assert "0.0" not in json.dumps(state["people"])  # never the prints themselves
+    assert "0.0" not in json.dumps(state["known"])  # never the prints themselves
     p.do("correct", {"text": "Rabby likes tea.", "to": "Rabby likes coffee."})
     assert "Rabby likes coffee." in [f["fact"] for f in pet.brain.memory.facts()]
     p.do("owner", {"text": "Mitu"})
     assert pet.known.owner() == "Mitu"
     p.do("forget-person", {"text": "Rabby"})
-    assert [x["name"] for x in p.state()["people"]] == ["Mitu"]
+    assert [x["name"] for x in p.state()["known"]] == ["Mitu"]
     for what, given in (("forget-person", {"text": "Bob"}), ("owner", {"text": "Bob"}), ("correct", {"text": "x", "to": "y"}), ("correct", {"text": "The cat is Mini."})):
         with pytest.raises(Refused):
             p.do(what, given)

@@ -70,6 +70,10 @@ COMFORTED = ("Sniff. Okay. Can I have a hug? You have to do the arms part.", "Sn
 # A head movement chosen on the panel, in the words someone would have said.
 MOVES = {"left": "Look left.", "right": "Look right.", "up": "Look up.", "down": "Look down.", "around": "Look around.",
          "me": "Look at me.", "nod": "Nod your head.", "shake": "Shake your head."}
+DANCE = [(0.5, 0.3, 0.3), (-0.5, -0.3, 0.6), (0.5, 0.3, 0.6), (-0.5, -0.3, 0.6), (0.5, 0.3, 0.3),
+         (0.0, 0.5, 0.25), (0.0, -0.5, 0.5), (0.0, 0.5, 0.25)]  # pan, tilt, seconds; it ends where it began
+DANCING = ("Boop, beep, boop! Look at my moves! I have no feet, so I dance with my neck.", "Shake it, shake it, tiny robot! Ta-da! Did you clap?",
+           "This one is called the wobbly antenna! One, two, beep, boop!")
 LANGUAGES = {"en": "English", "bn": "Bangla"}
 SEARCHING = {"en": "Let me find you!", "bn": "দাঁড়াও, তোমাকে খুঁজছি!"}
 GREET_AGAIN = 1800.0  # seconds until it greets the same person by name again
@@ -203,6 +207,8 @@ class Pet:
             self._cheer_up("I am sorry. You are a good robot.")
         elif order in ("tickle", "tap"):
             self._rung(int(words or 1))
+        elif order == "dance":
+            self._dance()
         elif order == "ring":
             self._rung(1, call=True)
         elif order == "sleep":
@@ -377,6 +383,16 @@ class Pet:
             self._follow(AWAKE_SECONDS)
         elif reply.kind == "voicemail":
             self.awake_until = 0.0  # it sleeps on
+
+    def _dance(self) -> None:
+        def steps() -> None:
+            for pan, tilt, seconds in DANCE:
+                self.head.glide(pan, tilt, seconds, over=0.7)
+
+        self.mood.enjoyed(time.monotonic())
+        self.follower.halt()
+        self._move_while_speaking(steps)
+        self.say(random.choice([line for line in DANCING if line != self.last_said]), "dance")
 
     def _move_while_speaking(self, move) -> None:
         def run() -> None:

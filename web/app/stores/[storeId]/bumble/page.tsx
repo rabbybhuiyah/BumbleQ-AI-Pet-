@@ -17,7 +17,7 @@ const DOES: Record<Doing, string> = {
 const STEPS: { on: Doing[]; name: string; how: string }[] = [
   { on: ["watching"], name: "Sees", how: "An object detector finds people and things in the camera picture. Faces are matched on this computer." },
   { on: ["listening"], name: "Hears", how: "Whisper turns English and Bangla speech into words on this computer, and tells voices apart." },
-  { on: ["thinking"], name: "Thinks", how: "DeepSeek gets the words, my mood and my memories, and writes an answer in my character." },
+  { on: ["thinking"], name: "Thinks", how: "DeepSeek gets the words, my mood and the memories that fit, and writes an answer in my character." },
   { on: ["speaking"], name: "Speaks", how: "A neural child voice reads each sentence as it is written, so I start talking early." },
 ];
 const TRICKS = [
@@ -26,6 +26,19 @@ const TRICKS = [
   { label: "Share a fact", ask: "Tell me one surprising true fact." },
   { label: "Tell a story", ask: "Tell me a very short bedtime story about a tiny robot." },
 ];
+const MORE = [
+  { label: "Sing a song", ask: "Sing me a very short, silly song that you made up." },
+  { label: "Quiz me", ask: "Ask me one easy quiz question and wait for my answer." },
+];
+type Step = [what: string, given?: object];
+const ROUTINES: { label: string; steps: Step[]; moves?: boolean }[] = [
+  { label: "Good morning", steps: [["wake"], ["ask", { text: "Say a cheerful good morning to everyone at home, with today's day, in two short sentences." }]] },
+  { label: "Hello to guests", steps: [["move", { text: "me" }], ["ask", { text: "We have guests. Say hello and introduce yourself to them in two short sentences." }]], moves: true },
+  { label: "Little dance", steps: [["dance"]], moves: true },
+  { label: "Good night", steps: [["say", { text: "Good night, everyone! Sweet dreams. I will dream of batteries." }], ["sleep"]] },
+];
+const TAPS = [["1", "Once"], ["2", "Twice"], ["3", "Three times"]];
+const HOME = "The home";
 const PAD = [
   { move: "up", label: "Look up", sign: "▲" }, { move: "left", label: "Look left", sign: "◀" }, { move: "me", label: "Look at me", sign: "●" },
   { move: "right", label: "Look right", sign: "▶" }, { move: "down", label: "Look down", sign: "▼" },
@@ -35,7 +48,8 @@ const SWITCHES: { key: "chatty" | "idle_motion" | "sounds"; label: string; hint:
   { key: "idle_motion", label: "Fidget", hint: "I move my head a little when nobody talks." },
   { key: "sounds", label: "Chirps and crying", hint: "Little sounds besides my voice." },
 ];
-const SLIDERS: { key: "chat_every" | "sleepy_after" | "happy_for"; label: string; max: number; step: number }[] = [
+const SLIDERS: { key: "fidget_every" | "chat_every" | "sleepy_after" | "happy_for"; label: string; max: number; step: number }[] = [
+  { key: "fidget_every", label: "How often I fidget: one small move about every", max: 60, step: 1 },
   { key: "chat_every", label: "Quiet time before I start talking", max: 600, step: 10 },
   { key: "sleepy_after", label: "Boredom before I get sleepy", max: 1800, step: 30 },
   { key: "happy_for", label: "How long a chat keeps me happy", max: 600, step: 10 },
@@ -90,7 +104,7 @@ export default function BumblePage() {
       {guest && <p className="notice guest-note">Showing him to someone? His camera, conversations, memories and faces are hidden.</p>}
 
       <section className={`stagecard is-${asleep ? "asleep" : pet.mood}`} aria-label="Bumble Q now">
-        <button className="poke" disabled={asleep || !owner} onClick={() => act("tickle")} aria-label="Tap Bumble Q on the head">
+        <button className="poke" disabled={asleep || !owner} onClick={() => act("tap", { text: "1" })} aria-label="Tap Bumble Q on the head">
           <Puppy mood={pet?.mood ?? "sleepy"} doing={pet?.doing} asleep={asleep} />
         </button>
         <div className="stagetext">
@@ -104,7 +118,7 @@ export default function BumblePage() {
             <p className="facts">Awake for {ago(pet.awake_seconds)}. Times I spoke: {pet.replies}. Cried: {pet.cries}. Head taps: {pet.taps}.</p>
             {!pet.eyes && !pet.private && <p className="facts">I can’t see right now. Check my camera.</p>}
           </>}
-          {!asleep && <p className="small poke-hint">Tap my head. I dare you.</p>}
+          {!asleep && <p className="small poke-hint">Press the button on my head. Once.</p>}
         </div>
       </section>
       <p className="err live-err" role="alert">{error}</p>
@@ -116,7 +130,18 @@ export default function BumblePage() {
             <section className="card" aria-label="Feelings and tricks">
               <h2>Play with me</h2>
               <div className="row chips">
-                {TRICKS.map((t) => <button key={t.label} disabled={!owner} onClick={() => act("ask", { text: t.ask })}>{t.label}</button>)}
+                {[...TRICKS, ...MORE].map((t) => <button key={t.label} disabled={!owner} onClick={() => act("ask", { text: t.ask })}>{t.label}</button>)}
+                <button disabled={!owner} onClick={() => act("ring")}>Ring my phone</button>
+              </div>
+              <h2>Routines</h2>
+              <div className="row chips">
+                {ROUTINES.map((r) => <button key={r.label} disabled={!owner || (r.moves && pet.private)} onClick={async () => {
+                  for (const [what, given] of r.steps) if (!(await act(what, given))) return;
+                }}>{r.label}</button>)}
+              </div>
+              <h2>Press the button on my head</h2>
+              <div className="row chips">
+                {TAPS.map(([times, label]) => <button key={times} disabled={!owner} onClick={() => act("tap", { text: times })}>{label}</button>)}
               </div>
               <h2>My feelings</h2>
               <div className="row chips">
@@ -150,7 +175,11 @@ export default function BumblePage() {
         </div>
         <div className="bumble-grid">
           <Memories pet={pet} guest={guest} owner={owner} act={act} />
-          <HabitsCard habits={pet.settings} limits={pet.limits} owner={owner} act={act} />
+          <div className="stack">
+            {!guest && <People pet={pet} owner={owner} act={act} />}
+            {!guest && <Announcements pet={pet} owner={owner} act={act} />}
+            <HabitsCard habits={pet.settings} limits={pet.limits} owner={owner} act={act} />
+          </div>
         </div>
       </>}
     </Shell>
@@ -198,6 +227,9 @@ function Chat({ pet, guest, owner, act }: { pet: Pet; guest: boolean; owner: boo
           <button className="primary" disabled={!owner || sending || !text.trim()}>{mode === "ask" ? "Ask" : "Say it"}</button>
         </div>
       </form>
+      {!guest && pet.talk.length > 0 && (
+        <div className="row"><button className="link small" onClick={() => download("bumble-q-conversation.txt", pet.talk.map((t) => `${t.who}: ${t.text}`).join("\n"), "text/plain")}>Save this conversation</button></div>
+      )}
       {!owner && <p className="small muted">You can watch. Only his owner can tell him what to do.</p>}
     </section>
   );
@@ -259,17 +291,23 @@ function Day({ pet }: { pet: Pet }) {
 function Memories({ pet, guest, owner, act }: { pet: Pet; guest: boolean; owner: boolean; act: Act }) {
   const [find, setFind] = useState("");
   const [fact, setFact] = useState("");
-  const [sure, setSure] = useState<string | null>(null);
+  const [whose, setWhose] = useState("");
+  const [editing, setEditing] = useState<{ old: string; now: string } | null>(null);
   if (guest) return (
     <section className="card" aria-label="His memory"><h2>What I remember</h2>
       <p className="big num">{pet.memories.length}</p><p className="muted">things people taught me, and {pet.faces.length} {pet.faces.length === 1 ? "face" : "faces"}. They are private.</p>
     </section>
   );
-  const shown = pet.memories.filter((m) => m.fact.toLowerCase().includes(find.toLowerCase())).reverse();
+  const people = pet.known ?? [];
+  const person = people.find((p) => p.name === whose);
+  const about = new Set(people.flatMap((p) => p.facts));
+  const mine = pet.memories.filter((m) => !whose || (person ? person.facts.includes(m.fact) : !about.has(m.fact)));
+  const shown = mine.filter((m) => m.fact.toLowerCase().includes(find.toLowerCase())).reverse();
   const teach = async (e: React.FormEvent) => { e.preventDefault(); if (await act("teach", { text: fact })) setFact(""); };
-  const forget = (what: string, key: string, text: string) => sure === key
-    ? <button className="danger" onClick={() => { setSure(null); void act(what, { text }); }}>Really forget?</button>
-    : <button disabled={!owner} aria-label={`Forget: ${text}`} onClick={() => setSure(key)}>Forget</button>;
+  const correct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (editing && (editing.now.trim() === editing.old || await act("correct", { text: editing.old, to: editing.now }))) setEditing(null);
+  };
   return (
     <section className="card" aria-label="His memory">
       <h2>What I remember</h2>
@@ -277,18 +315,101 @@ function Memories({ pet, guest, owner, act }: { pet: Pet; guest: boolean; owner:
         <input aria-label="Something to teach him" placeholder="Teach me something" value={fact} maxLength={300} required disabled={!owner} onChange={(e) => setFact(e.target.value)} />
         <button className="primary" disabled={!owner || !fact.trim()}>Teach me</button>
       </form>
-      {pet.memories.length > 5 && <input type="search" aria-label="Search his memories" placeholder={`Search ${pet.memories.length} memories`} value={find} onChange={(e) => setFind(e.target.value)} />}
+      {people.length > 0 && (
+        <div className="row chips" role="group" aria-label="Whose memories">
+          {["", ...people.map((p) => p.name), HOME].map((name) => (
+            <button key={name || "all"} aria-pressed={whose === name} onClick={() => setWhose(name)}>{name || "All"}</button>
+          ))}
+        </div>
+      )}
+      {pet.memories.length > 5 && <input type="search" aria-label="Search his memories" placeholder={`Search ${mine.length} memories`} value={find} onChange={(e) => setFind(e.target.value)} />}
       <ul className="memories" tabIndex={0} aria-label="Memories">
-        {shown.map((m, i) => <li key={m.fact}><span>{m.fact}{m.since && <small>{m.since}</small>}</span>{forget("forget", `m${i}${m.fact}`, m.fact)}</li>)}
+        {shown.map((m, i) => editing?.old === m.fact ? (
+          <li key={m.fact}>
+            <form className="row send edit" onSubmit={correct}>
+              <input aria-label="Correct this memory" autoFocus value={editing.now} maxLength={300} required onChange={(e) => setEditing({ ...editing, now: e.target.value })} />
+              <button className="primary">Save</button><button type="button" onClick={() => setEditing(null)}>Cancel</button>
+            </form>
+          </li>
+        ) : (
+          <li key={m.fact}>
+            <span>{m.fact}{(m.since || m.private) && <small>{[m.since, m.private && "private"].filter(Boolean).join(", ")}</small>}</span>
+            <button disabled={!owner} aria-label={`Correct: ${m.fact}`} onClick={() => setEditing({ old: m.fact, now: m.fact })}>Edit</button>
+            <Sure key={`${i}`} label="Forget" about={m.fact} disabled={!owner} onSure={() => act("forget", { text: m.fact })} />
+          </li>
+        ))}
         {shown.length === 0 && <li className="muted">{find ? "I don’t remember anything like that." : "Nothing yet. Teach me!"}</li>}
       </ul>
-      <h2>Faces I know</h2>
-      <ul className="memories">
-        {pet.faces.map((f) => <li key={f.name}><span>{f.name}{f.bangla !== f.name && ` (${f.bangla})`}</span>{forget("forget-face", `f${f.name}`, f.name)}</li>)}
-        {pet.faces.length === 0 && <li className="muted">Nobody yet. Stand in front of me and say “remember my face”.</li>}
-      </ul>
+      <div className="row chips">
+        <button onClick={() => download("bumble-q-memories.json", JSON.stringify({ memories: pet.memories, people, talks: pet.summaries ?? [] }, null, 1), "application/json")}>Download a backup</button>
+      </div>
+      <p className="small muted fine">When you talk to me, your words go to DeepSeek, the service that writes my answers, together with the few memories that fit the moment. Faces and voices stay on this computer.</p>
     </section>
   );
+}
+
+function People({ pet, owner, act }: { pet: Pet; owner: boolean; act: Act }) {
+  const people = pet.known ?? pet.faces.map((f) => ({ name: f.name, bn: f.bangla, first: "", last: "", face: true, voice: false, owner: false, facts: [] }));
+  return (
+    <section className="card" aria-label="People he knows">
+      <h2>People I know</h2>
+      <ul className="memories people">
+        {people.map((p) => (
+          <li key={p.name}>
+            <span>
+              <b>{p.name}</b>{p.bn && p.bn !== p.name && ` (${p.bn})`}{p.owner && <i className="chip friend">my owner</i>}
+              <small>{[p.face && "I know the face", p.voice && "I know the voice", `${p.facts.length} ${p.facts.length === 1 ? "memory" : "memories"}`, p.last && `last met ${p.last}`].filter(Boolean).join(", ")}</small>
+            </span>
+            {pet.known && !p.owner && <button disabled={!owner} onClick={() => act("owner", { text: p.name })}>Is my owner</button>}
+            <Sure label="Forget" sure="Forget everything?" about={p.name} disabled={!owner} onSure={() => act(pet.known ? "forget-person" : "forget-face", { text: p.name })} />
+          </li>
+        ))}
+        {people.length === 0 && <li className="muted">Nobody yet. Stand in front of me, and I will ask your name.</li>}
+      </ul>
+      <p className="small muted fine">I ask new people for their name, and remember a face or a voice only after they say yes. Forgetting someone removes their face, voice, memories and talks. Memories that say “the owner” belong to whoever you choose as my owner.</p>
+    </section>
+  );
+}
+
+function Announcements({ pet, owner, act }: { pet: Pet; owner: boolean; act: Act }) {
+  const [line, setLine] = useState("");
+  const keep = async (e: React.FormEvent) => { e.preventDefault(); if (await act("keep-line", { text: line })) setLine(""); };
+  return (
+    <section className="card" aria-label="Announcements">
+      <h2>Announcements</h2>
+      <ul className="memories">
+        {(pet.lines ?? []).map((text) => (
+          <li key={text}><span>{text}</span>
+            <button className="primary" disabled={!owner} aria-label={`Say: ${text}`} onClick={() => act("say", { text })}>Say it</button>
+            <Sure label="Remove" about={text} disabled={!owner} onSure={() => act("drop-line", { text })} />
+          </li>
+        ))}
+        {!pet.lines?.length && <li className="muted">Save something you say often, and I will say it with one press.</li>}
+      </ul>
+      <form className="row send" onSubmit={keep}>
+        <input aria-label="A new announcement" placeholder="Dinner is ready!" value={line} maxLength={300} required disabled={!owner || !pet.lines} onChange={(e) => setLine(e.target.value)} />
+        <button className="primary" disabled={!owner || !line.trim()}>Save</button>
+      </form>
+    </section>
+  );
+}
+
+/** A button that asks once more before it does something that cannot be undone. */
+function Sure({ label, sure = `Really ${label.toLowerCase()}?`, about, disabled, onSure }: {
+  label: string; sure?: string; about: string; disabled: boolean; onSure: () => void;
+}) {
+  const [asked, setAsked] = useState(false);
+  return asked
+    ? <button className="danger" autoFocus onBlur={() => setAsked(false)} onClick={() => { setAsked(false); onSure(); }}>{sure}</button>
+    : <button disabled={disabled} aria-label={`${label}: ${about}`} onClick={() => setAsked(true)}>{label}</button>;
+}
+
+function download(name: string, text: string, type: string) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text], { type }));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
 function HabitsCard({ habits, limits, owner, act }: { habits: Habits; limits: Pet["limits"]; owner: boolean; act: Act }) {
@@ -309,10 +430,10 @@ function HabitsCard({ habits, limits, owner, act }: { habits: Habits; limits: Pe
           <input type="checkbox" role="switch" checked={now[s.key]} disabled={!owner} onChange={(e) => void save(s.key, e.target.checked)} />
         </label>
       ))}
-      {SLIDERS.map((s) => (
+      {SLIDERS.filter((s) => now[s.key] !== undefined).map((s) => (
         <label key={s.key} className="slider">
-          <span>{s.label}<b className="num">{length(Math.round(now[s.key]))}</b></span>
-          <input type="range" min={Math.max(limits[s.key]?.[0] ?? s.step, s.step)} max={Math.max(s.max, habits[s.key])} step={s.step} value={now[s.key]} disabled={!owner}
+          <span>{s.label}<b className="num">{length(Math.round(now[s.key] ?? 0))}</b></span>
+          <input type="range" min={Math.max(limits[s.key]?.[0] ?? s.step, s.step)} max={Math.max(s.max, now[s.key] ?? 0)} step={s.step} value={now[s.key]} disabled={!owner}
             onChange={(e) => setDraft((d) => ({ ...d, [s.key]: Number(e.target.value) }))}
             onPointerUp={(e) => void save(s.key, Number(e.currentTarget.value))} onKeyUp={(e) => void save(s.key, Number(e.currentTarget.value))} />
         </label>
