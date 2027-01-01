@@ -84,6 +84,10 @@ class Voices:
     def _label(self, number: int) -> str:
         return self._names.get(number) or f"Voice {number}"
 
+    def labels(self) -> dict[str, str]:
+        """Which name each numbered voice of this session turned out to have."""
+        return {f"Voice {number}": name for number, name in self._names.items()}
+
     def _number(self, label: str) -> int | None:
         return next((n for n in self._prints if self._label(n) == label), None)
 

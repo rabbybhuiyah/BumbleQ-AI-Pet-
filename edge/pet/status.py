@@ -10,14 +10,18 @@ import logging
 import os
 import socket
 import threading
+import time
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from agent.control import Refused
 
+from .mouth import mouth
+
 log = logging.getLogger("status")
 DASHBOARDS = tuple(os.environ.get("RV_DASHBOARDS", "http://localhost:3000 http://127.0.0.1:3000").split())
 MAX_BODY = 10_000
+CHECK_AGAIN = 30  # seconds: a page that stays open must still be signed in
 
 
 class _Server(ThreadingHTTPServer):
@@ -39,6 +43,8 @@ def serve(state: Callable[[], dict], port: int, panel=None) -> ThreadingHTTPServ
                 return self.send_error(403)
             if self.path == "/panel.json" and panel:
                 return self._owner(write=False)
+            if self.path == "/face" and panel:
+                return self._face()
             if self.path != "/state.json":
                 return self.send_error(404)
             self._answer(200, state())
@@ -81,6 +87,41 @@ def serve(state: Callable[[], dict], port: int, panel=None) -> ThreadingHTTPServ
                 log.warning("panel: %s", type(exc).__name__)
                 self._answer(503, {"detail": "That did not work. Please try again."})
 
+        def _face(self) -> None:
+            """A lasting answer: a line for each new mouth shape, mood or activity, the moment it happens."""
+            try:
+                if not self._from_dashboard():
+                    raise Refused(403, "Open the dashboard on this computer.")
+                panel.check(self.headers.get("Cookie"), False)
+            except Refused as exc:
+                return self._answer(exc.status, {"detail": str(exc)})
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self._allow()
+            self.end_headers()
+            self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            turn, last, sent, checked = -1, None, 0.0, time.monotonic()
+            try:
+                while True:
+                    turn, (opened, wide) = mouth.wait(turn, 0.1)
+                    now, line = time.monotonic(), f"{opened} {wide} {' '.join(panel.face())}"
+                    if now - checked > CHECK_AGAIN:
+                        panel.check(self.headers.get("Cookie"), False)
+                        checked = now
+                    if line != last or now - sent > 5:  # also now and then, to notice a page that was closed
+                        self.wfile.write(f"data: {line}\n\n".encode())
+                        last, sent = line, now
+            except (OSError, Refused):
+                pass  # the page was closed, or signed out
+
+        def _allow(self) -> None:
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Vary", "Origin")
+            if self.headers.get("Origin") in DASHBOARDS:
+                self.send_header("Access-Control-Allow-Origin", self.headers["Origin"])
+                self.send_header("Access-Control-Allow-Credentials", "true")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type")
+
         def _answer(self, status: int, given: dict | None = None) -> None:
             body = b"" if given is None else json.dumps(given).encode()
             self.send_response(status)
@@ -88,12 +129,7 @@ def serve(state: Callable[[], dict], port: int, panel=None) -> ThreadingHTTPServ
                 self.send_header("Content-Type", "application/json")
             if status != 204:
                 self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Vary", "Origin")
-            if self.headers.get("Origin") in DASHBOARDS:
-                self.send_header("Access-Control-Allow-Origin", self.headers["Origin"])
-                self.send_header("Access-Control-Allow-Credentials", "true")
-                self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self._allow()
             self.end_headers()
             try:
                 self.wfile.write(body)

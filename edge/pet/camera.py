@@ -14,6 +14,7 @@ import struct
 import threading
 import time
 import urllib.request
+from collections import deque
 from collections.abc import Callable, Iterable
 from urllib.parse import unquote, urlsplit
 from xml.sax.saxutils import escape
@@ -21,6 +22,7 @@ from xml.sax.saxutils import escape
 import numpy as np
 
 from .motion import Motion, measured
+from .mouth import mouth, shapes
 from .shared import speaker_turn
 
 log = logging.getLogger("body")
@@ -76,6 +78,7 @@ class Speaker:
             try:
                 self._send(sock, pieces, stop, ended)
             finally:  # also when the voice fails halfway, or the camera may keep its speaker taken
+                mouth.rest()
                 rtsp.send("TEARDOWN", self._url, _BACKCHANNEL + session)
 
     @staticmethod
@@ -104,6 +107,7 @@ class Speaker:
         threading.Thread(target=fetch, daemon=True).start()
         quiet = b"\xff" * PACKET  # mu-law silence
         pending = bytearray()
+        lips: deque[tuple[int, int]] = deque()  # the mouth shape of each waiting packet
         told = False
         ending, tail = False, int(TAIL_SECONDS * SPEAKER_RATE)  # tail: silence samples still to send
         clock = time.monotonic()
@@ -120,6 +124,7 @@ class Speaker:
                 elif isinstance(item, Exception):
                     raise item
                 else:
+                    lips.extend(shapes(item, PACKET, SPEAKER_RATE))
                     pending += mulaw(np.concatenate((item, np.zeros(-len(item) % PACKET, np.int16))))
             if ending and not pending and not told:
                 told = True
@@ -139,6 +144,7 @@ class Speaker:
             header = struct.pack(">BBHII", 0x80, 0x80 if n == 0 else 0, n & 0xFFFF, n * PACKET, ssrc)
             packet = header + data
             sock.sendall(struct.pack(">cBH", b"$", 0, len(packet)) + packet)
+            mouth.show(*(lips.popleft() if lips and data is not quiet else (0, 0)))
             n += 1
             clock += PACKET / SPEAKER_RATE
             delay = clock - time.monotonic()

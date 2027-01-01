@@ -27,7 +27,8 @@ def test_phrases_are_cut_at_silence():
 
 
 @pytest.mark.parametrize("text, expected", [
-    ("Bumblebee, how are you?", True), ("Bumble Q!", True), ("Bumble queue", True), ("hey bumble bee", True), ("বাম্বলবি তুমি কেমন আছো", True),
+    ("Bumblebee, how are you?", True), ("Bumble Q!", True), ("Bumble queue", True), ("hey bumble bee", True), ("bumble", True),
+    ("Q", True), ("q", True), ("Q, listen", True), ("কিউ", True), ("বাম্বলবি তুমি কেমন আছো", True),
     ("BAMBOKHIK tumi", True), ("ভাম্বল কিউ, তুমি কেমন আছো?", True), ("বাম\ufffdল কিউ, আমার নাম কি?", True), ("ভাম\ufffdো খি, তুমি", True), ("বামো খে, তুমি", True), ("বাম দিকে যাও", False), ("আজকে আমার খুব ভালো লাগছে", False), ("pass me the salt", False), ("bamboo chair", False), ("", False),
 ])
 def test_hears_its_name(text, expected):
@@ -38,7 +39,7 @@ def test_brain_sends_sight_and_keeps_a_short_memory(tmp_path):
     sent = []
     post = lambda body: (sent.append(body), [" Wo", "of! "])[1]
     b = brain.Brain("k", post, brain.Memory(tmp_path / "m.json"))
-    for i in range(20):
+    for i in range(30):
         assert list(b.talk(f"hello {i}", ["person", "chair"])) == ["Woof!"]
     messages = sent[-1]["messages"]
     assert messages[0]["role"] == "system" and "person, chair" in messages[-1]["content"]
@@ -616,3 +617,8 @@ def test_does_not_guess_an_unclear_voice(monkeypatch):
 def test_learns_a_name_only_from_an_introduction(text, name):
     from pet.speakers import introduced
     assert introduced(text) == name
+
+
+def test_knows_its_origin_story():
+    for part in ("loved to jump", "a car hit you", "Rabby saved you", "going out into nature", "your only friend is Treeeno"):
+        assert part in brain.PERSONA

@@ -67,7 +67,7 @@ def test_he_stays_deaf_until_the_last_sound_is_played_not_until_it_is_made(monke
     assert sent[-1] >= ended[0]  # the silence after it is not waited for
 
 
-def test_he_is_deaf_until_his_voice_has_really_ended(body, monkeypatch):
+def test_he_listens_while_he_speaks_and_knows_when_his_voice_ended(body, monkeypatch):
     pet, fake, clock = body
     heard = []
     fake.deafen = lambda: heard.append("deaf")
@@ -80,8 +80,18 @@ def test_he_is_deaf_until_his_voice_has_really_ended(body, monkeypatch):
         ended()
     fake.play = play
     pet.say("One sentence. Another sentence.")
-    assert heard == ["deaf", "all made", ("listen", main.echo_seconds())]
-    assert pet.quiet_since == clock[0]
+    assert heard == ["all made"]  # full duplex: it never stops its ears while it talks
+    assert pet.quiet_since == clock[0]  # and it still knows when its voice really ended
+
+
+def test_someone_speaking_over_it_stops_the_voice(body):
+    pet, fake, clock = body
+    stop = main._Event()
+    pet._saying = stop
+    pet.heard("Bumble Q, wait a moment")
+    assert stop.is_set()  # broken in on: the voice was told to stop at once
+    pet._saying = None
+    pet.interrupt()  # harmless when it is not talking
 
 
 def test_a_late_leftover_does_not_reach_his_brain(body):
@@ -140,7 +150,7 @@ def recogniser(english, **written):
 
     class Model:
         def __init__(self, language): self.language = language
-        def detect_language(self, audio): return "", 0, [("en", english), ("bn", 1 - english)]
+        def detect_language(self, audio, **_): return "", 0, [("en", english), ("bn", 1 - english)]
 
         def transcribe(self, audio, language, **_):
             text, sure = written[self.language]
@@ -168,7 +178,7 @@ def test_a_second_microphone_hears_words_while_the_camera_still_feels_taps(monke
     started = []
     monkeypatch.setattr(ears.threading.Thread, "start", lambda self: started.append(self._args))
     e = ears.Ears("rtsp://camera", mic="tcp://pi:9000")
-    assert started == [(), (True,)]
+    assert started == [(), (True,)]  # the camera's own microphone, and the better one elsewhere
     for level in [0.003] * 6 + [0.5] + [0.003] * 20:
         e._knocked(np.full(1024, level, np.float32))
     e._heard(np.full(1024, 0.5, np.float32))
@@ -179,3 +189,14 @@ def test_a_second_microphone_hears_words_while_the_camera_still_feels_taps(monke
     e.deafen()
     e._knocked(np.full(1024, 0.5, np.float32))
     assert e._knocks.get() is None  # its own voice is not a tap
+
+
+def test_the_other_microphones_copy_of_the_same_words_is_dropped(monkeypatch):
+    from pet import ears
+    monkeypatch.setattr(ears.threading.Thread, "start", lambda self: None)
+    e = ears.Ears("rtsp://camera", mic="tcp://pi:9000")
+    assert e._worth(False)  # the camera's microphone heard it first: answered
+    assert not e._worth(True)  # the better microphone's copy, a moment later: dropped
+    e._heard(np.full(1024, 0.5, np.float32), extra=True)
+    e._heard(np.full(1024, 0.5, np.float32))
+    assert e._extra.get_nowait() is not None and e._blocks.get_nowait() is not None  # both microphones feed speech

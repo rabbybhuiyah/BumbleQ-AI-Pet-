@@ -103,6 +103,7 @@ def test_always_keeps_still_long_enough_to_feel_a_tap(body, tmp_path):  # noqa: 
     pet, fake, clock = body
     (tmp_path / "pet.json").write_text('{"chatty": false, "fidget_every": 4}')
     moves = []
+    fake.seen = {"objects": [], "people": [[0.4, 0.25, 0.6, 0.95]]}  # alone it would fall asleep
 
     def glide(*how, **_):
         moves.append(clock[0])

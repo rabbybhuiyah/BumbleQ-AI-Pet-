@@ -12,6 +12,7 @@ from agent.control import Guard, Refused
 
 from . import settings
 from .lines import Lines
+from .memory import _live as memory_live
 
 LONGEST = 300  # letters
 WAITING = 3  # orders that may wait at once
@@ -39,12 +40,19 @@ class Panel:
             "awake_seconds": round(now - pet.born), "replies": pet.replies, "cries": pet.cries, "taps": pet.taps,
             "talk": [{**line, "at": round(now - line["at"])} for line in list(pet.talk)],
             "moods": [{"mood": mood, "ago": round(now - since)} for since, mood in list(pet.moods)],
-            "memories": pet.brain.memory.facts(),
+            "memories": [_shown(f) for f in pet.brain.memory.facts()],
+            "review": _review(pet.brain.memory.everything()),
             "faces": [{"name": name, "bangla": bangla} for name, bangla in faces.known()] if faces else [],
             "here": [name for name, _ in faces.who()] if faces and not private else [],
             "limits": settings.LIMITS,
             "known": self._people(faces), "summaries": pet.brain.talks.all(), "lines": self.lines.all(),
         }
+
+    def face(self) -> tuple[str, str]:
+        """What he is doing and how he feels, light enough to ask many times a second."""
+        pet = self._pet
+        doing = pet.doing or ("resting" if pet.mood.resting else "listening" if time.monotonic() < pet.awake_until else "watching")
+        return doing, pet.mood.name
 
     def _people(self, faces) -> list[dict]:
         """Everyone it knows by name, and which of its memories are about them."""
@@ -84,6 +92,9 @@ class Panel:
         elif what == "correct":
             if not pet.brain.memory.edit(_words(given, longest=1000), _words({"text": given.get("to")})):
                 raise Refused(409, "I could not change that. Maybe I know it already.")
+        elif what == "review":
+            if not pet.brain.decide(_words(given), str(given.get("how"))):
+                raise Refused(409, "That has changed already. Look again.")
         elif what == "owner":
             if not pet.known or not pet.known.choose_owner(_words(given)):
                 raise Refused(404, "I do not know anyone by that name.")
@@ -107,6 +118,21 @@ class Panel:
             pet.orders.put((what, words))
         else:
             raise Refused(404, "I do not know how to do that.")
+
+
+def _shown(fact: dict) -> dict:
+    """A memory for the page, without the words as they were heard."""
+    return {k: v for k, v in fact.items() if k not in ("audit_payload", "source_ids")}
+
+
+def _review(facts: list[dict]) -> dict:
+    """What its owner should decide about, and what was replaced or merged and can come back."""
+    by_id = {f["id"]: f for f in facts if f.get("id")}
+    pairs = {tuple(sorted((f["id"], other))) for f in facts if memory_live(f) for other in f.get("conflicts_with", []) if other in by_id}
+    gone = [f for f in facts if f.get("status") in ("superseded", "merged")]
+    return {"conflicts": [[_shown(by_id[one]), _shown(by_id[other])] for one, other in sorted(pairs)],
+            "quarantined": [_shown(f) for f in facts if f.get("status") == "quarantined"],
+            "replaced": [{**_shown(f), "by": by_id.get(f.get("superseded_by_id") or f.get("merged_into_id"), {}).get("fact", "")} for f in gone]}
 
 
 def _words(given: dict, longest: int = LONGEST) -> str:

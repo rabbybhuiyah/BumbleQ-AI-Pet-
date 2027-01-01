@@ -108,7 +108,7 @@ def test_a_correction_replaces_the_right_fact_among_many(tmp_path):
         listed = body["messages"][1]["content"].split("REMEMBERED:\n")[1].split("\n\nTALK")[0].splitlines()
         number = next(line.split(".")[0] for line in listed if "mango" in line)
         return [json.dumps({"remember": ["Mitu's favourite fruit is lichu."], "forget": [int(number)]})]
-    Brain("k", post, m).learn("No, Mitu's favourite fruit is lichu")
+    Brain("k", post, m).learn("No, Mitu's favourite fruit is lichu", confidence=0.8)
     facts = [f["fact"] for f in m.facts()]
     assert "Mitu's favourite fruit is lichu." in facts and "Mitu's favourite fruit is mango." not in facts and len(facts) == 61
 

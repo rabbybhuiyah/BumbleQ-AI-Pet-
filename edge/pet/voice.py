@@ -71,7 +71,10 @@ def sentences(text: str) -> list[str]:
     return [s for s in re.split(r"(?<=[.!?।])\s+", text.strip()) if re.search(r"\w", s)]
 
 
-def pieces(texts: str | Iterable[str], rate: int = 0, pitch: int = 0) -> Iterator[np.ndarray]:
+FULL_STOP = object()  # comes after the sound of a whole sentence, when asked for
+
+
+def pieces(texts: str | Iterable[str], rate: int = 0, pitch: int = 0, stops: bool = False) -> Iterator[np.ndarray]:
     """The text as audio, as soon as it can be had. Sentences may still be arriving; the next one is
     fetched while the one before it plays."""
     made: queue.Queue = queue.Queue()
@@ -82,7 +85,7 @@ def pieces(texts: str | Iterable[str], rate: int = 0, pitch: int = 0) -> Iterato
                 for text in [texts] if isinstance(texts, str) else texts:
                     for sentence in sentences(text):
                         audio: queue.Queue = queue.Queue()
-                        made.put(audio)
+                        made.put((audio, sentence))
                         pool.submit(_fill, audio, sentence, rate, pitch)
             made.put(None)
         except Exception as exc:  # handed to whoever plays it
@@ -90,7 +93,8 @@ def pieces(texts: str | Iterable[str], rate: int = 0, pitch: int = 0) -> Iterato
 
     threading.Thread(target=make, daemon=True).start()
     said = False
-    while (audio := made.get()) is not None:
+    while (item := made.get()) is not None:
+        audio, sentence = item if isinstance(item, tuple) else (item, "")
         if isinstance(audio, Exception):
             if said:
                 log.warning("the voice stopped early: %s", type(audio).__name__)
@@ -108,6 +112,8 @@ def pieces(texts: str | Iterable[str], rate: int = 0, pitch: int = 0) -> Iterato
                 break
             said = True
             yield pcm
+        if stops and re.search(r"[.!?।][\"')\]]*\s*$", sentence):  # not after a mere clause
+            yield FULL_STOP
 
 
 # Fixed lines that must come out at once (a tap on the head, waking up): synthesised once at start-up.

@@ -85,6 +85,11 @@ class Mood:
         if new or self.name == SLEEPY:
             self._become(ALERT, now, again=True)
 
+    def doze(self, now: float) -> None:
+        """Nobody is around, so it falls asleep; anyone it sees or hears wakes it."""
+        self._active = now - self.sleepy_after
+        self._become(SLEEPY, now)
+
     def rest(self, now: float) -> None:
         """It was told to be quiet or go to sleep."""
         self.resting = True

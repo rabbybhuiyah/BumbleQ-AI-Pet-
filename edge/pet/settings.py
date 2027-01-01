@@ -23,7 +23,7 @@ class Settings:
     idle_motion: bool = True  # small movements when nobody talks
     fidget_every: float = 6.0  # seconds of stillness between them, about; longer when it is sleepy or sad
     chatty: bool = True  # says something by itself now and then when it sees someone
-    chat_every: float = 75.0  # seconds of silence before it does; a bit more or less each time
+    chat_every: float = 40.0  # seconds of silence before it does; a bit more or less each time
     sounds: bool = True  # chirps besides its voice
     sleepy_after: float = 300.0  # seconds with nothing happening
     happy_for: float = 90.0  # seconds after a touch or a conversation

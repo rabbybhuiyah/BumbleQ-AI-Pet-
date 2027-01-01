@@ -9,7 +9,7 @@ from collections import deque
 from dataclasses import dataclass
 
 REPEAT_SECONDS = 120.0  # double taps within this time make him grumpier
-CALLS = 0.25  # how often a single tap turns into a pretend call
+CALLS = 0.0  # a single tap never turns into a pretend call; it is just a tap now
 
 ANSWERS = ("Bumble Q speaking, who is calling?", "Hello, hello! Bumble Q on the line!", "Bumble Q's head office, how may I beep you?",
            "You have reached the smallest office in the world. Bumble Q here!", "Ring ring, I got it! Bumble Q speaking!")

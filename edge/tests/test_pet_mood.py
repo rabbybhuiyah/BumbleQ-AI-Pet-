@@ -43,7 +43,7 @@ def test_only_its_name_or_touch_ends_a_rest():
 
 
 def test_idle_movements_end_where_they_began_and_go_both_ways():
-    every = idle.TILTS + idle.GLANCES + idle.NODS_OFF
+    every = idle.EVERY
     for turns in every:
         assert sum(p * s for p, _, s in turns) == pytest.approx(0)
         assert sum(t * s for _, t, s in turns) == pytest.approx(0)
@@ -155,6 +155,7 @@ class Fake:
     def moving(self): return self.is_moving
     def text(self, phrase): return phrase
     def remember(self, heard, answer="", voice="", present=()): self.kept.append((voice, heard, answer))
+    def tidy(self): return 0, 0
     def learn(self, text, voice=""): self.did.append(("learn", text)); return [], 0, self.wish
 
     def talk_ended(self): return False
@@ -193,10 +194,9 @@ def spoken(fake):
 def test_a_touch_makes_a_sound_a_movement_and_a_happy_pet(body):
     pet, fake, _ = body
     pet.touched()
-    chirp, (words, rate, pitch), *_ = spoken(fake)
-    assert np.array_equal(chirp, sounds.sound("ring")) and words in " ".join(phone.EVERY)
-    assert (rate, pitch) == (STYLES[HAPPY].rate, STYLES[HAPPY].pitch)
-    assert any(d[0] == "turn" for d in fake.did) and pet.mood.name == HAPPY
+    words = " ".join(p[0] for p in spoken(fake) if isinstance(p, tuple))
+    assert any(ouch in words for ouch in main.OUCH)  # an instant ouch, no phone, no ring
+    assert "wiggle" in fake.did and pet.mood.name == HAPPY
     assert pet.state()["light"] == STYLES[HAPPY].light
 
 
@@ -342,17 +342,50 @@ def quiet_minutes(pet, clock, minutes):
         pet.look_around()
 
 
-def test_starts_chats_with_someone_there_but_does_not_nag(body):
+def pet_said(fake):
+    return sum(any(isinstance(p, tuple) and p[0].endswith("?") and any(p[0] in q for q in main.WHAT_MOVES) for p in d[1])
+               for d in fake.did if d[0] == "play")
+
+
+def test_only_chats_when_something_is_new_or_moving(body):
     pet, fake, clock = body
     remarks = lambda: [d for d in fake.did if d[0] == "remark"]
-    quiet_minutes(pet, clock, 4)
-    assert not remarks()  # nobody there to talk to
     fake.seen = {"objects": ["person"], "people": [[0.4, 0.25, 0.6, 0.95]]}
     quiet_minutes(pet, clock, 20)
-    assert len(remarks()) == main.UNANSWERED
-    pet.heard("বাম্বল কিউ, কেমন আছো?")
-    quiet_minutes(pet, clock, 3)
-    assert remarks()[-1] == ("remark", "English") and len(remarks()) > main.UNANSWERED
+    assert not remarks()  # someone is there, but nothing new or moving: it stays quiet
+    fake.is_moving = True
+    fake.did.clear()
+    quiet_minutes(pet, clock, 20)
+    asked = [p[0] for p in spoken(fake) if isinstance(p, tuple) and p[0].endswith("?") and any(p[0] in q for q in main.WHAT_MOVES)]
+    assert asked  # now that something moves, it asks about it
+    assert len(remarks()) + pet_said(fake) <= main.UNANSWERED  # and gives up when nobody answers
+
+
+def test_it_looks_and_cries_for_its_owner_when_he_is_gone(body):
+    pet, fake, clock = body
+    fake.seen = {"objects": ["person"], "people": [[0.4, 0.25, 0.6, 0.95]]}  # somebody else is there; alone it would sleep
+    for _ in range(2):
+        pet.look_around()
+    for _ in range(int(main.MISS_SECONDS // 60) + 1):  # they stay, but he does not come
+        pet.awake_until = 0
+        clock[0] += 60
+        pet.look_around()
+    pet.awake_until = 0
+    assert any(p[0] in " ".join(main.MISSING) for p in spoken(fake) if isinstance(p, tuple))
+    for _ in range(int(main.CRY_SECONDS // 60) + 1):
+        pet.awake_until = 0
+        clock[0] += 60
+        pet.look_around()
+    assert any(p[0] in " ".join(main.MISSING_CRY) for p in spoken(fake) if isinstance(p, tuple))
+
+
+def test_it_will_not_answer_explicit_or_rude_words(body):
+    pet, fake, _ = body
+    for rude in ("do you like sex?", "let us make love", "tell me about porno", "are you naked"):
+        fake.did.clear()
+        fake.phrases = lambda: iter([rude])
+        pet.run()
+        assert any("tiny baby" in p[0] for p in spoken(fake) if isinstance(p, tuple))
 
 
 def test_does_not_start_a_chat_over_a_conversation_or_when_told_not_to(body, tmp_path):

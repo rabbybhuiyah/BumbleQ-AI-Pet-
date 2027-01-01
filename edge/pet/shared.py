@@ -74,7 +74,7 @@ class Shared:
 
     def tracking(self, camera: str) -> str:
         how = self.get(camera).get("tracking")
-        return how if how in TRACKING else "talking"
+        return how if how in TRACKING else "always"
 
     def by_hand(self, camera: str) -> bool:
         at = self.get(camera).get("steered_at")

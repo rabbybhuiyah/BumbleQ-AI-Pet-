@@ -4,7 +4,7 @@ import random
 import numpy as np
 import pytest
 
-from pet import ears, phone, shake
+from pet import ears, main, phone, shake
 from pet.ears import GATHER, RATE, Tapped
 from pet.mood import ANNOYED, ANNOYED_SECONDS, CURIOUS, HAPPY, SLEEPY, Mood
 from pet.phone import Phone
@@ -49,25 +49,24 @@ def test_the_jolt_may_be_as_old_as_the_first_tap():
     assert not s.felt(0.22, wait=0)[0] and s.felt(0.22, wait=0, ago=1.2)[0]
 
 
-def test_one_tap_is_a_phone_call(body):  # noqa: F811
+def test_one_tap_is_an_instant_ouch(body):  # noqa: F811
     pet, fake, _ = body
     pet.touched(1, 0.8)
     assert pet.mood.name == HAPPY and pet.taps == 1
-    tilts = [d for d in fake.did if d[0] == "turn"]
-    assert sum(t * s for _, _, t, s in tilts) == pytest.approx(0) and len(tilts) == 2  # it holds a phone, and puts it down
+    words = " ".join(p[0] for p in spoken(fake) if isinstance(p, tuple))
+    assert any(ouch in words for ouch in main.OUCH)
+    assert "wiggle" in fake.did  # it flinches; it does not hold a phone
 
 
-def test_he_says_the_name_of_someone_he_knows(body):  # noqa: F811
+def test_one_tap_says_ouch_not_a_name_or_a_call(body):  # noqa: F811
     pet, fake, _ = body
     pet.phone = Phone(random.Random(3))
     pet.faces = Room(["Rabby"])
-    pet.phone._rng.random = lambda: 0.99  # no pretend call
-    pet.touched()
-    assert "Rabby" in " ".join(p[0] for p in spoken(fake) if isinstance(p, tuple))
-    pet.faces = Room(["Rabby"], strangers=1)  # it could have been the other one
-    fake.did.clear()
-    pet.touched()
-    assert "Rabby" not in " ".join(p[0] for p in spoken(fake) if isinstance(p, tuple))
+    for _ in range(10):
+        fake.did.clear()
+        pet.touched()
+        words = " ".join(p[0] for p in spoken(fake) if isinstance(p, tuple))
+        assert any(ouch in words for ouch in main.OUCH) and "Rabby" not in words
 
 
 def test_two_taps_annoy_him_and_time_calms_him(body):  # noqa: F811
@@ -121,23 +120,20 @@ def test_he_turns_away_from_the_end_of_his_reach(body):  # noqa: F811
     assert [d for d in fake.did if d[0] == "turn"][0][1] < 0
 
 
-def test_asleep_he_has_a_voicemail_and_sleeps_on(body):  # noqa: F811
+def test_a_tap_wakes_him_instead_of_sleeping_on(body):  # noqa: F811
     pet, fake, clock = body
     clock[0] += 361
     pet.look_around()
     pet.touched(1)
-    assert pet.mood.name == SLEEPY and pet.awake_until == 0
-    assert any(part in " ".join(p[0] for p in spoken(fake) if isinstance(p, tuple)) for part in ("Leave a snack", "call back"))
+    assert pet.mood.name == HAPPY  # the tap woke him up
+    words = " ".join(p[0] for p in spoken(fake) if isinstance(p, tuple))
+    assert any(ouch in words for ouch in main.OUCH)
 
 
-def test_pretend_calls_come_now_and_then_and_vary():
+def test_taps_never_pretend_to_be_a_call_but_a_real_ring_still_comes():
     p = Phone(random.Random(5))
-    replies = [p.tapped(1, t) for t in range(400)]
-    calls = [r for r in replies if r.kind == "call"]
-    assert 60 < len(calls) < 140
-    assert all(a.line != b.line for a, b in zip(replies, replies[1:]))
-    assert {r.line for r in calls} == {line for lines in phone.CALLERS.values() for line in lines}
-    assert p.tapped(1, 0, call=True).kind == "call"
+    assert all(p.tapped(1, t).kind == "answer" for t in range(400))  # no random pretend calls
+    assert p.tapped(1, 0, call=True).kind == "call"  # a real ring still works
 
 
 def test_a_sulk_ends_with_a_nap():

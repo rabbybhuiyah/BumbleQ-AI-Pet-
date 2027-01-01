@@ -1,8 +1,9 @@
 # Bumble Q's Brain
 
 Bumble Q is a talking robot pet made from an ordinary pan-tilt security camera.
-Say "Bumble Q" and it answers in Bangla or English, turns its head to follow you,
-tells you what it sees, and complains when you tap it on the head.
+Say "Bumble Q" and it turns to you, says "Assalamu alaikum!" and listens. It understands
+Bangla and English, answers in English, follows you with its head, tells you what it sees, and
+complains when you tap it on the head.
 
 This repository is its brain: the pet itself, the eyes that recognise people and
 things, and a dashboard that shows what it sees. Video is analysed on your own
@@ -10,11 +11,14 @@ computer. The dashboard gets counts and one still picture per camera; see
 [Bumble Q, the robot pet](#bumble-q-the-robot-pet) for what a conversation sends out.
 
 ```
-edge/pet     The pet: wake word, hearing, talking, head movement
+edge/pet     The pet: hearing, talking, memory, moods, head movement
 edge/agent   Its eyes: camera → people and objects → live view and per-minute counts
 api/         Its memory of the day: FastAPI + PostgreSQL
 web/         The dashboard: my day, live view with watch spots, home settings
 ```
+
+**Contents:** [Run it](#run-it) · [Camera](#imou-camera-local-rtsp) · [The pet](#bumble-q-the-robot-pet) ·
+[How a talk works](#how-a-talk-works) · [Problems](#when-something-is-wrong) · [Tests](#tests) · [Metrics](#how-the-metrics-are-defined)
 
 ## Run it
 
@@ -137,17 +141,41 @@ sound for the dashboard, the counting and the pet, turns the lens down, and stay
 run in the edge agent and answer only a dashboard page on the same computer, for someone signed in who may
 control that camera. The pet and the dashboard take turns at the speaker, because two connections jam it.
 
-**Talking with it.** It starts to speak while the rest of its answer is still being thought,
-waits if you go on talking, and listens for 30 seconds after each answer without needing
-its name. It cannot hear you interrupt: the camera turns its microphone off while its
-speaker plays.
+#### How a talk works
 
-**Hearing.** It is deaf while it speaks and until its voice has faded, and drops scraps of its own words after that. Speech that could
+```
+you pause ──► words (on this computer) ──► DeepSeek ──► voice (Edge TTS) ──► the camera's speaker
+```
+
+Each step starts before the one in front of it is finished:
+
+| Step | How it saves time | Code |
+|---|---|---|
+| Hearing | Words are looked at after 0.12 s of silence, while the 0.4 s that end a phrase still run. The slow first step of the recogniser runs once, not twice. | `ears.py` |
+| Thinking | The first sentence, or a clause of it, is spoken while the rest is still being written. | `brain.py` |
+| Speaking | The voice is fetched while the speaker is still being opened, and the silence in front of it is left out. The voice itself is not changed. | `turns.py`, `voice.py` |
+
+Measured on an RTX 3060 with recorded test sentences, from the last spoken word to the written words: English about 0.5 s (1.2 s before),
+Bangla 1.1 to 1.9 s (about 1.3 s before, so no faster yet). DeepSeek's first sentence took 0.6 to 0.7 s and the voice about 1 s, so an answer begins after roughly two seconds, plus the delay of the camera itself.
+
+**Taking turns.** It waits up to 2.5 s before it opens its speaker if you are still talking, and joins a sentence you went on with to its
+beginning. It listens for 45 seconds after each answer without needing its name. While it speaks, only its name or
+"stop" silences it at once. For anything else that it answers it first finishes its sentence; talk that is not meant for it, noise and
+its own voice change nothing. **That needs a second microphone** (`PET_MIC`, see below): some cameras, such as the
+Imou this was made with, turn their own microphone off while the speaker plays.
+
+**Manners and character** are written in `PERSONA` in `brain.py`: where it comes from, what it loves, whom it likes, its faith and its
+humour. Greetings and other fixed lines are at the top of `main.py`, and are made once at the start so that they come out at once.
+
+**Curiosity and sleep.** It asks about a sound or a movement at most once a minute, and stops after three questions without an answer. When
+nobody was seen or heard for two minutes it falls asleep and stays quiet until someone appears or speaks.
+
+**Hearing.** It drops what is its own voice coming back late. Speech that could
 be English or Bangla is written down both ways, and the surer one counts. For a better microphone than the camera's, put its address in
 `edge/.env` as `PET_MIC=...` (any sound stream ffmpeg can open, such as one from a Raspberry Pi); taps are still heard on the camera.
 
 **Measuring the camera.** With Bumble Q closed, `python -m pet.measure` finds out whether the head obeys low and changing speeds and how
-late the pet's voice comes back. Without it, the head makes plain single moves instead of gliding. `python -m pet.measure button` also tells what the call button does.
+late the pet's voice comes back. A head with a single speed, like the Imou's, or one that was not measured, makes plain single moves instead of gliding. `python -m pet.measure button` also tells what the call button does.
 
 **People.** It asks somebody new for their name, says it back, and asks whether it may remember their face and voice. Only after a yes are
 they kept, in `edge/pet-people.json` and `edge/pet-faces.json`, as numbers and never as pictures or sound, and not in git. A voice gets the name of a face only when
@@ -159,12 +187,18 @@ the home; private ones are only told to that person, alone. "What do you know ab
 Your words go to DeepSeek with the few memories that fit the moment, so do not teach it secrets. The memory from before people had
 records is copied to `edge/pet-memory.before-people.json` the first time it changes.
 
+Something said once in a chat is kept for 24 hours; said again, confirmed ("remember that ...") or typed on the page, it stays. What was heard badly
+waits under "Not sure I heard right" and goes after 30 days, and memories that disagree are shown side by side to choose from. Neither
+unsure nor replaced memories are sent to DeepSeek. What it sees and does goes to `edge/pet-events.sqlite` instead. Times and limits can be changed in
+`edge/pet-memory-rules.json`, see `pet/rules.py`. To move older memories over, run `python -m pet.migrate` in `edge` to see what would
+change, and again with `--apply` while the pet is asleep; it makes a backup first.
+
 **Raspberry Pi.** `start-bumble-q.ps1` also keeps `link-pi.cmd` running, which connects a dashboard on a Pi whenever it is switched on. It needs an SSH key.
 Set `BUMBLE_PI=user@address` in `edge/.env` for another Pi, or `BUMBLE_PI=off` for none.
 
 **Moods.** Touch and conversation make it happy; an arrival, a new thing in view or
-movement after a nap makes it alert, then curious; five minutes with nothing happening
-makes it sleepy. The mood changes its voice, its words and how often it moves by itself.
+movement after a nap makes it alert, then curious; five minutes with nothing happening,
+or two with nobody around, makes it sleepy. The mood changes its voice, its words and how often it moves by itself.
 
 A loud scolding makes it cry and sulk until someone is kind to it or a minute and a half has passed.
 
@@ -197,6 +231,20 @@ objects in view and where the person is go to DeepSeek. With what was said go a 
 the objects in view and roughly where the nearest person is go to DeepSeek, and the replies go to Microsoft Edge's online
 voice service. Turning the head moves the picture, so zones on that camera stop matching.
 
+### When something is wrong
+
+The pet writes what it does to `edge/pet.log`.
+
+| In the log | What it means |
+|---|---|
+| `the better microphone lost` | The second microphone cannot be reached: check that its computer is on and that the address in `PET_MIC` is right. Until then only the camera's microphone is used, and nobody can interrupt the pet. |
+| `no picture from the camera` | The edge agent or the camera is off, or privacy mode is on. |
+| `could not turn the head` | The camera did not answer; it tries again at the next movement. |
+| `the voice service failed` | Edge TTS did not answer; it is asked again. |
+| `DeepSeek did not answer` | No internet, a refused API key, or no credit; the line says which. |
+| `(not sure enough to listen to it while it talks)` | It heard something while it spoke, and took it for noise. |
+| `(heard itself)` | Its own voice came back through the microphone and was ignored. |
+
 ## Tests
 
 ```bash
@@ -211,7 +259,7 @@ cd api && pytest
 cd web && node e2e/smoke.mjs
 ```
 
-The API tests need a PostgreSQL database (`TEST_DATABASE_URL`, default
+`edge` needs no camera, microphone or API key: they are stood in for. The API tests need a PostgreSQL database (`TEST_DATABASE_URL`, default
 `postgresql+psycopg://rv:rv@localhost:5432/retail_vision_test`). The smoke test
 needs the stack running with the demo seed loaded.
 

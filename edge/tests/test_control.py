@@ -165,7 +165,7 @@ def test_the_pet_does_not_take_the_panel_for_a_touch(rig, monkeypatch):
 
 def test_an_unreadable_file_means_private(tmp_path):
     s = Shared(tmp_path / "c.json")
-    assert not s.private("cam") and s.may_move("cam") and s.tracking("cam") == "talking"
+    assert not s.private("cam") and s.may_move("cam") and s.tracking("cam") == "always"
     s.set("cam", steered_at=time.time())
     assert not s.may_move("cam") and s.private("cam") is False
     (tmp_path / "c.json").write_text("{ broken")
