@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import Puppy from "@/components/Puppy";
+import Face from "@/components/Face";
 import { api } from "@/lib/api";
 
 export default function LoginPage() {
@@ -30,12 +30,13 @@ export default function LoginPage() {
 
   return (
     <div className="auth">
+      <div className="auth-card">
       <div className="hello">
-        <Puppy size={150} mood="happy" asleep={busy} quiet />
+        <Face size={168} mood="happy" asleep={busy} quiet />
         <div className="brand">Bumble Q’s Brain</div>
         <p className="muted">Buzz buzz! Come see what I see.</p>
       </div>
-      <form className="card" onSubmit={submit}>
+      <form onSubmit={submit}>
         <h1 style={{ marginBottom: 16 }}>{mode === "login" ? "Welcome back" : "Adopt Bumble Q"}</h1>
         {mode === "signup" && (
           <div className="field">
@@ -64,6 +65,7 @@ export default function LoginPage() {
           {mode === "login" ? "Adopt Bumble Q" : "Sign in"}
         </button>
       </p>
+      </div>
     </div>
   );
 }
