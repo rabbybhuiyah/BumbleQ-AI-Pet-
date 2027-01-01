@@ -42,7 +42,7 @@ def signup(body: Signup, response: Response, db: Session = Depends(get_db)):
         db.flush()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="An account with this email already exists")
+        raise HTTPException(status_code=409, detail="I already know this email. Try signing in instead.")
     db.add(Membership(user_id=user.id, org_id=org.id, role="owner"))
     _start_session(db, response, user)
     return Me(user_id=user.id, email=user.email, org_id=org.id, org_name=org.name, role="owner")
@@ -50,12 +50,12 @@ def signup(body: Signup, response: Response, db: Session = Depends(get_db)):
 
 @router.post("/login", response_model=Me)
 def login(body: Login, response: Response, db: Session = Depends(get_db)):
-    user = db.scalar(select(User).where(User.email == body.email.lower()))
+    user = db.scalar(select(User).where(User.email == body.email.strip().lower()))
     if user is None or not verify_password(user.password_hash, body.password):
-        raise HTTPException(status_code=401, detail="Wrong email or password")
+        raise HTTPException(status_code=401, detail="Wrong username or password")
     membership = db.scalar(select(Membership).where(Membership.user_id == user.id).order_by(Membership.id))
     if membership is None:
-        raise HTTPException(status_code=403, detail="This account does not belong to an organisation")
+        raise HTTPException(status_code=403, detail="This account isn’t part of a family yet")
     _start_session(db, response, user)
     return _me(db, Ctx(user=user, org_id=membership.org_id, role=membership.role))
 

@@ -2,7 +2,7 @@ from fastapi import FastAPI
 
 from .routers import auth, config, edge, metrics
 
-app = FastAPI(title="Retail Vision API")
+app = FastAPI(title="Bumble Q’s Brain API")
 app.include_router(auth.router)
 app.include_router(config.router)
 app.include_router(metrics.router)

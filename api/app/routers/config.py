@@ -102,7 +102,7 @@ def reference_frame(camera_id: str, ctx: Ctx = Depends(get_ctx), db: Session = D
     camera = camera_for(db, ctx, camera_id)
     jpeg = db.scalar(select(Camera.reference_frame).where(Camera.id == camera.id))
     if not jpeg:
-        raise HTTPException(status_code=404, detail="No reference frame yet")
+        raise HTTPException(status_code=404, detail="I haven’t taken a picture yet")
     return Response(content=jpeg, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=60"})
 
 
@@ -137,7 +137,7 @@ def create_zone(camera_id: str, body: ZoneIn, ctx: Ctx = Depends(require_writer)
 def update_zone(zone_id: str, body: ZoneIn, ctx: Ctx = Depends(require_writer), db: Session = Depends(get_db)):
     zone = zone_for(db, ctx, zone_id)
     if body.kind != zone.kind:
-        raise HTTPException(status_code=422, detail="A zone's kind cannot change; delete it and draw a new one")
+        raise HTTPException(status_code=422, detail="I can’t change a watch spot’s type. Delete it and draw a new one.")
     zone.name, zone.points, zone.settings = body.name, [list(p) for p in body.points], body.settings
     db.commit()
     return zone

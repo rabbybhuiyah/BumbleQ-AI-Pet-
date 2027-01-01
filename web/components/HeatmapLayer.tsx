@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import type { Heatmap } from "@/lib/api";
 
 // One hue, light to dark (sequential): more footfall is darker and more opaque.
-const STOPS: [number, number, number][] = [[205, 226, 251], [42, 120, 214], [13, 54, 107]];
+const STOPS: [number, number, number][] = [[232, 220, 252], [124, 79, 208], [52, 24, 104]];
 
 function colour(f: number): string {
   const seg = f < 0.5 ? 0 : 1;

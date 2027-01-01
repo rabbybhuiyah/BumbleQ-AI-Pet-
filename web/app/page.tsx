@@ -2,6 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Shell } from "@/components/Shell";
+import Puppy from "@/components/Puppy";
 import { api, type Store } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 
@@ -13,7 +14,7 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (stores.data && stores.data.length > 0) router.replace(`/stores/${stores.data[0].id}`);
+    if (stores.data && stores.data.length > 0) router.replace(`/stores/${stores.data[0].id}/bumble`);
   }, [stores.data, router]);
 
   if (!stores.data || stores.data.length > 0) return null;
@@ -30,10 +31,16 @@ export default function Home() {
 
   return (
     <Shell>
-      <div className="head"><h1>Add your first store</h1></div>
+      <div className="card hero">
+        <Puppy size={104} quiet />
+        <div>
+          <h1>Where will I live?</h1>
+          <p className="muted">Give my new home a name, and I’ll start settling in.</p>
+        </div>
+      </div>
       <form className="card" style={{ maxWidth: 420 }} onSubmit={create}>
         <div className="field">
-          <label htmlFor="name">Store name</label>
+          <label htmlFor="name">Home name</label>
           <input id="name" required value={name} onChange={(e) => setName(e.target.value)} />
         </div>
         <div className="field">
@@ -41,7 +48,7 @@ export default function Home() {
           <input id="tz" required value={timezone} onChange={(e) => setTimezone(e.target.value)} />
         </div>
         {error && <p className="err" style={{ marginBottom: 10 }}>{error}</p>}
-        <button className="primary">Create store</button>
+        <button className="primary">Move in</button>
       </form>
     </Shell>
   );

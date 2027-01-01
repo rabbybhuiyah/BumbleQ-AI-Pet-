@@ -40,9 +40,13 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
   }
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new ApiError(res.status, detail(body, `Request failed (${res.status})`));
+    throw new ApiError(res.status, detail(body, `Oops, my brain got a little fuzzy. Please try again. (Error ${res.status})`));
   }
   return res.status === 204 ? (undefined as T) : res.json();
 }
 
 export const frameUrl = (cameraId: string) => `/api/cameras/${cameraId}/reference-frame`;
+
+// Live video comes straight from the edge agent on the viewer's own computer; it is never uploaded.
+export const LIVE_URL = process.env.NEXT_PUBLIC_LIVE_URL ?? "http://localhost:8090";
+export const liveUrl = (cameraId: string) => `${LIVE_URL}/live/${cameraId}.jpg`;

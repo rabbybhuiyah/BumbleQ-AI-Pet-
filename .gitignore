@@ -10,3 +10,15 @@ edge/samples/*.avi
 *.sqlite-*
 .env
 .pytest_cache/
+edge/*.log
+edge/*.err
+edge/pet.json
+edge/camera-control.*
+edge/speaker.lock
+edge/pet-memory*
+edge/pet-faces*
+edge/pet-models/
+edge/pet-people*
+edge/pet-talks*
+edge/camera-measured*
+edge/pet-says*

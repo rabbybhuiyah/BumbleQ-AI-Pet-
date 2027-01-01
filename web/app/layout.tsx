@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Retail Vision",
-  description: "Store analytics from the cameras you already have",
+  title: "Bumble Q’s Brain",
+  description: "See what Bumble Q, your talking robot pet, sees",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

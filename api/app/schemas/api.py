@@ -20,7 +20,7 @@ class Signup(BaseModel):
 
 
 class Login(BaseModel):
-    email: EmailStr
+    email: str = Field(min_length=1, max_length=320)  # or a username
     password: str
 
 
@@ -36,7 +36,7 @@ def _check_tz(v: str) -> str:
     try:
         ZoneInfo(v)
     except (ZoneInfoNotFoundError, ValueError) as exc:
-        raise ValueError("unknown timezone") from exc
+        raise ValueError("I don’t know that timezone. Try one like Asia/Dhaka.") from exc
     return v
 
 
@@ -75,9 +75,9 @@ class ZoneIn(BaseModel):
     def _shape(self) -> "ZoneIn":
         need = 2 if self.kind == "line" else 3
         if self.kind == "line" and len(self.points) != 2:
-            raise ValueError("a line needs exactly 2 points")
+            raise ValueError("A doorway needs exactly 2 points")
         if len(self.points) < need or len(self.points) > 50:
-            raise ValueError(f"a {self.kind} zone needs between {need} and 50 points")
+            raise ValueError(f"This watch spot needs between {need} and 50 points")
         if any(not (0 <= x <= 1 and 0 <= y <= 1) for x, y in self.points):
             raise ValueError("points must be normalised to 0..1")
         return self

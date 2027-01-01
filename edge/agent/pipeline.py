@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import base64
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 
 import cv2
 import numpy as np
@@ -35,14 +35,20 @@ def run_camera(
     frames: Iterable[tuple[np.ndarray, float]],
     detector: Detector,
     fps: float,
+    on_objects: Callable[[np.ndarray, int, int], None] | None = None,
 ) -> Iterator[MetricsBatch]:
-    """Yields a batch each time a minute closes, and a final one when frames end."""
+    """Yields a batch each time a minute closes, and a final one when frames end.
+    `on_objects` gets every object recognised in each frame, with the frame's width and height."""
     aggregator = CameraAggregator(camera)
     tracker = PersonTracker(frame_rate=fps)
     last_ts: float | None = None
     for frame, ts in frames:
         h, w = frame.shape[:2]
-        boxes = detector.detect(frame)
+        if on_objects:
+            boxes, objects = detector.analyse(frame)
+            on_objects(objects, w, h)
+        else:
+            boxes = detector.detect(frame)
         batch = aggregator.update(tracker.update(boxes, w, h), ts)
         if last_ts is None:
             batch.reference_frames.append(reference_frame(camera.id, frame, boxes))

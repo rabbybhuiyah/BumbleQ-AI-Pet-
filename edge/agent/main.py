@@ -11,16 +11,21 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import threading
 import time
+from functools import partial
 from pathlib import Path
 
+from . import liveview
 from .buffer import Outbox
+from .control import CameraControl, Guard
 from .contract import CameraConfig, EdgeConfig, MetricsBatch
 from .detector import YoloxDetector
 from .pipeline import run_camera
-from .sources import file_frames, is_live, live_frames, video_duration
+from .sources import file_frames, is_live, live_frames, unless_private, video_duration
 from .uplink import Uplink
+from pet.shared import Shared
 
 log = logging.getLogger("agent")
 DEFAULT_MODEL = Path(__file__).resolve().parent.parent / "models" / "yolox_s.onnx"
@@ -38,10 +43,10 @@ def print_batch(batch: MetricsBatch) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="Retail vision edge agent")
+    p = argparse.ArgumentParser(description="Bumble Q’s eyes: the edge vision agent")
     p.add_argument("--config", help="local EdgeConfig JSON (instead of fetching from the API)")
     p.add_argument("--api", help="cloud API base URL")
-    p.add_argument("--token", help="device token")
+    p.add_argument("--token", default=os.environ.get("RV_DEVICE_TOKEN"), help="device token (or RV_DEVICE_TOKEN)")
     p.add_argument("--video", action="append", default=[], metavar="CAMERA_ID=PATH",
                    help="use a recorded file as that camera's source (repeatable)")
     p.add_argument("--end-now", action="store_true",
@@ -49,6 +54,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--model", default=str(DEFAULT_MODEL))
     p.add_argument("--fps", type=float, default=5.0)
     p.add_argument("--outbox", default="outbox.sqlite")
+    p.add_argument("--live-port", type=int, default=8090,
+                   help="port for the dashboard's live view, reachable from this computer only (0 = off)")
     p.add_argument("--print", dest="echo", action="store_true", help="print batches to stdout")
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -79,14 +86,26 @@ def main(argv: list[str] | None = None) -> int:
             log.warning("camera %s has no source, skipping", camera.name)
             return
         if is_live(source):
-            frames = live_frames(source, args.fps)
+            frames = unless_private(lambda: live_frames(source, args.fps), lambda: shared.private(camera.id))
         else:
             start = time.time() - video_duration(source) if args.end_now else time.time()
             frames = file_frames(source, args.fps, start)
+        on_objects = live[camera.id].set_objects if camera.id in live else None
         detector = YoloxDetector(args.model)  # one session per camera thread
-        for batch in run_camera(camera, frames, detector, args.fps):
+        for batch in run_camera(camera, frames, detector, args.fps, on_objects):
             handle(batch)
         log.info("camera %s finished", camera.name)
+
+    shared = Shared()
+    sources = {c.id: s for c in config.cameras if (s := overrides.get(c.id, c.source)) and is_live(s)}
+    live = {i: liveview.LiveCamera(s, partial(shared.private, i)) for i, s in sources.items()}
+    controls = {i: CameraControl(i, s, shared, live[i].seen) for i, s in sources.items()}
+    if args.live_port and live:
+        try:
+            liveview.serve(live, args.live_port, controls, Guard(args.api) if args.api else None)
+            log.info("live view on http://localhost:%d", args.live_port)
+        except OSError as exc:
+            log.warning("no live view, port %d is unavailable: %s", args.live_port, exc)
 
     threads = [threading.Thread(target=work, args=(c,), daemon=True) for c in config.cameras]
     for t in threads:
