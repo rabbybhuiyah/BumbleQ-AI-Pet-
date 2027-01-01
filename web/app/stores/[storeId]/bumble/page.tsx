@@ -1,10 +1,10 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import Puppy from "@/components/Puppy";
+import Face from "@/components/Face";
 import { LiveImage } from "@/components/LiveImage";
 import { Shell } from "@/components/Shell";
 import { ApiError, liveUrl, type Me } from "@/lib/api";
-import { petState, tell, type Doing, type Habits, type Mood, type Pet } from "@/lib/pet";
+import { follow, LAG, petState, tell, type Shape, type Doing, type Habits, type Memory, type Mood, type Pet, type Review } from "@/lib/pet";
 import { useApi } from "@/lib/useApi";
 
 const EVERY_MS = 1000;
@@ -37,6 +37,8 @@ const ROUTINES: { label: string; steps: Step[]; moves?: boolean }[] = [
   { label: "Little dance", steps: [["dance"]], moves: true },
   { label: "Good night", steps: [["say", { text: "Good night, everyone! Sweet dreams. I will dream of batteries." }], ["sleep"]] },
 ];
+const TABS = [["talk", "Talk and play"], ["senses", "Eyes and moods"], ["memory", "Memory and people"], ["habits", "Habits"]] as const;
+const LAG_KEY = "bumble-q-lips";
 const TAPS = [["1", "Once"], ["2", "Twice"], ["3", "Three times"]];
 const HOME = "The home";
 const PAD = [
@@ -69,7 +71,12 @@ export default function BumblePage() {
   const [problem, setProblem] = useState<ApiError | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [guest, setGuest] = useState(false);
+  const [tab, setTab] = useState<(typeof TABS)[number][0]>("talk");
+  const [now, setNow] = useState<{ doing: Doing; mood: Mood } | null>(null);
+  const [lag, setLag] = useState(() => typeof window === "undefined" ? LAG : Number(localStorage.getItem(LAG_KEY) ?? LAG));
   const alive = useRef(true);
+  const hears = useRef<((shape: Shape) => void) | null>(null);
+  const listen = useCallback((hear: (shape: Shape) => void) => { hears.current = hear; return () => { hears.current = null; }; }, []);
 
   const load = useCallback(async () => {
     try {
@@ -87,6 +94,9 @@ export default function BumblePage() {
     return () => { alive.current = false; clearTimeout(timer); };
   }, [load]);
 
+  // Each change comes at once over the live line; the words that go with it are fetched right away.
+  useEffect(() => follow((shape) => hears.current?.(shape), (change) => { setNow(change); void load(); }), [load]);
+
   const act = async (what: string, given?: object) => {
     setError(null);
     try { await tell(what, given); await load(); return true; }
@@ -94,18 +104,19 @@ export default function BumblePage() {
   };
   const owner = !!me.data && me.data.role !== "viewer";
   const asleep = !pet;
+  const doing = now?.doing ?? pet?.doing, mood = now?.mood ?? pet?.mood;
 
   return (
     <Shell>
       <div className="head">
-        <h1>Bumble Q</h1>
+        <div><h1>Bumble Q</h1><p className="small muted">Talk to him, see what he sees and look after his memory.</p></div>
         <button aria-pressed={guest} onClick={() => setGuest(!guest)}>{guest ? "Guest view is on" : "Guest view"}</button>
       </div>
       {guest && <p className="notice guest-note">Showing him to someone? His camera, conversations, memories and faces are hidden.</p>}
 
-      <section className={`stagecard is-${asleep ? "asleep" : pet.mood}`} aria-label="Bumble Q now">
+      <section className={`stagecard is-${asleep ? "asleep" : mood}`} aria-label="Bumble Q now">
         <button className="poke" disabled={asleep || !owner} onClick={() => act("tap", { text: "1" })} aria-label="Tap Bumble Q on the head">
-          <Puppy mood={pet?.mood ?? "sleepy"} doing={pet?.doing} asleep={asleep} />
+          <Face mood={mood ?? "sleepy"} doing={doing} asleep={asleep} listen={listen} lag={lag} />
         </button>
         <div className="stagetext">
           {asleep ? (
@@ -113,9 +124,12 @@ export default function BumblePage() {
             problem ? <><h2>Shh, I’m asleep</h2><p>Double-click “Bumble Q” on your computer to wake me. This page wakes up with me.</p></> :
             <h2>Looking for Bumble Q</h2>
           ) : <>
-            <p className="now"><span className={`dot${pet.doing === "resting" ? "" : " on"}`} />{pet.private ? "Privacy mode" : DOES[pet.doing]}</p>
-            <h2>{pet.saying && !guest ? `“${pet.saying}”` : pet.doing === "resting" ? "Zzz. Say my name to wake me" : FEELS[pet.mood]}</h2>
-            <p className="facts">Awake for {ago(pet.awake_seconds)}. Times I spoke: {pet.replies}. Cried: {pet.cries}. Head taps: {pet.taps}.</p>
+            <p className="now"><span className={`dot${doing === "resting" ? "" : " on"}`} />{pet.private ? "Privacy mode" : DOES[doing ?? pet.doing]}</p>
+            <h2>{pet.saying && !guest ? `“${pet.saying}”` : doing === "resting" ? "Zzz. Say my name to wake me" : FEELS[mood ?? pet.mood]}</h2>
+            <dl className="stats">
+              <div><dt>Awake for</dt><dd>{ago(pet.awake_seconds)}</dd></div><div><dt>Times I spoke</dt><dd>{pet.replies}</dd></div>
+              <div><dt>Cried</dt><dd>{pet.cries}</dd></div><div><dt>Head taps</dt><dd>{pet.taps}</dd></div>
+            </dl>
             {!pet.eyes && !pet.private && <p className="facts">I can’t see right now. Check my camera.</p>}
           </>}
           {!asleep && <p className="small poke-hint">Press the button on my head. Once.</p>}
@@ -124,7 +138,16 @@ export default function BumblePage() {
       <p className="err live-err" role="alert">{error}</p>
 
       {pet && <>
-        <div className="bumble-grid">
+        <div className="tabs" role="tablist" aria-label="Parts of this page" onKeyDown={(e) => {
+          const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+          if (!step) return;
+          const next = TABS[(TABS.findIndex(([key]) => key === tab) + step + TABS.length) % TABS.length][0];
+          setTab(next); document.getElementById(`tab-${next}`)?.focus();
+        }}>
+          {TABS.map(([key, label]) => <button key={key} id={`tab-${key}`} role="tab" aria-selected={tab === key} aria-controls="panel" tabIndex={tab === key ? 0 : -1} onClick={() => setTab(key)}>{label}</button>)}
+        </div>
+        <div id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+        {tab === "talk" && <><div className="bumble-grid">
           <Chat pet={pet} guest={guest} owner={owner} act={act} />
           <div className="stack">
             <section className="card" aria-label="Feelings and tricks">
@@ -167,19 +190,30 @@ export default function BumblePage() {
           </div>
         </div>
 
-        <How doing={pet.doing} />
+        <How doing={doing ?? pet.doing} /></>}
 
-        <div className="bumble-grid">
+        {tab === "senses" && <div className="bumble-grid">
           <Eyes pet={pet} guest={guest} />
           <Day pet={pet} />
-        </div>
-        <div className="bumble-grid">
+        </div>}
+        {tab === "memory" && <div className="bumble-grid">
           <Memories pet={pet} guest={guest} owner={owner} act={act} />
+          {!guest && <People pet={pet} owner={owner} act={act} />}
+        </div>}
+        {tab === "habits" && <div className="bumble-grid">
+          <HabitsCard habits={pet.settings} limits={pet.limits} owner={owner} act={act} />
           <div className="stack">
-            {!guest && <People pet={pet} owner={owner} act={act} />}
             {!guest && <Announcements pet={pet} owner={owner} act={act} />}
-            <HabitsCard habits={pet.settings} limits={pet.limits} owner={owner} act={act} />
+            <section className="card" aria-label="Lip timing">
+              <h2>Lip timing</h2>
+              <label className="slider">
+                <span>Lips wait for my voice<b className="num">{(lag / 1000).toFixed(2)} s</b></span>
+                <input type="range" min={0} max={1500} step={50} value={lag} onChange={(e) => { setLag(Number(e.target.value)); localStorage.setItem(LAG_KEY, e.target.value); }} />
+              </label>
+              <p className="small muted">My voice comes from the camera’s speaker a moment late. If my lips move too early, raise this. If they are late, lower it. It is kept in this browser.</p>
+            </section>
           </div>
+        </div>}
         </div>
       </>}
     </Shell>
@@ -323,6 +357,7 @@ function Memories({ pet, guest, owner, act }: { pet: Pet; guest: boolean; owner:
         </div>
       )}
       {pet.memories.length > 5 && <input type="search" aria-label="Search his memories" placeholder={`Search ${mine.length} memories`} value={find} onChange={(e) => setFind(e.target.value)} />}
+      {pet.review && <ToReview review={pet.review} owner={owner} act={act} />}
       <ul className="memories" tabIndex={0} aria-label="Memories">
         {shown.map((m, i) => editing?.old === m.fact ? (
           <li key={m.fact}>
@@ -333,7 +368,9 @@ function Memories({ pet, guest, owner, act }: { pet: Pet; guest: boolean; owner:
           </li>
         ) : (
           <li key={m.fact}>
-            <span>{m.fact}{(m.since || m.private) && <small>{[m.since, m.private && "private"].filter(Boolean).join(", ")}</small>}</span>
+            <span>{m.fact}{(m.since || m.private) && <small>{[m.since, m.private && "private", m.pinned && "pinned", m.tier === "session" && "heard once, not kept yet"].filter(Boolean).join(", ")}</small>}</span>
+            {m.id && m.tier === "session" && <button disabled={!owner} aria-label={`Keep: ${m.fact}`} onClick={() => act("review", { text: m.id, how: "keep" })}>Keep</button>}
+            {m.id && m.tier !== "session" && <button disabled={!owner} aria-label={`${m.pinned ? "Unpin" : "Pin"}: ${m.fact}`} onClick={() => act("review", { text: m.id, how: m.pinned ? "unpin" : "pin" })}>{m.pinned ? "Unpin" : "Pin"}</button>}
             <button disabled={!owner} aria-label={`Correct: ${m.fact}`} onClick={() => setEditing({ old: m.fact, now: m.fact })}>Edit</button>
             <Sure key={`${i}`} label="Forget" about={m.fact} disabled={!owner} onSure={() => act("forget", { text: m.fact })} />
           </li>
@@ -345,6 +382,58 @@ function Memories({ pet, guest, owner, act }: { pet: Pet; guest: boolean; owner:
       </div>
       <p className="small muted fine">When you talk to me, your words go to DeepSeek, the service that writes my answers, together with the few memories that fit the moment. Faces and voices stay on this computer.</p>
     </section>
+  );
+}
+
+function ToReview({ review, owner, act }: { review: Review; owner: boolean; act: Act }) {
+  const decide = (m: Memory, how: string) => act("review", { text: m.id, how });
+  const { conflicts, quarantined, replaced } = review;
+  return (
+    <>
+      {conflicts.length > 0 && (
+        <details open>
+          <summary>Which is right? ({conflicts.length})</summary>
+          <ul className="memories" aria-label="Memories that disagree">
+            {conflicts.map(([one, other]) => (
+              <li key={`${one.id}-${other.id}`} className="pair">
+                <div><span>{one.fact}<small>{one.since}</small></span><button disabled={!owner} aria-label={`This is right: ${one.fact}`} onClick={() => decide(one, "keep")}>This one</button></div>
+                <div><span>{other.fact}<small>{other.since}</small></span><button disabled={!owner} aria-label={`This is right: ${other.fact}`} onClick={() => decide(other, "keep")}>This one</button></div>
+                <button disabled={!owner} aria-label={`Both are right: ${one.fact} ${other.fact}`} onClick={() => decide(one, "both")}>Both</button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {quarantined.length > 0 && (
+        <details>
+          <summary>Not sure I heard right ({quarantined.length})</summary>
+          <p className="small muted">I do not use these. Keep the ones that are true; the rest go by themselves.</p>
+          <ul className="memories" aria-label="Memories I am not sure of">
+            {quarantined.map((m) => (
+              <li key={m.id}>
+                <span>{m.fact}<small>{[m.review_reason, m.pinned ? "pinned" : m.expires_at && `goes on ${m.expires_at.slice(0, 10)}`].filter(Boolean).join(", ")}</small></span>
+                <button disabled={!owner} aria-label={`Keep: ${m.fact}`} onClick={() => decide(m, "keep")}>Keep</button>
+                <Sure label="Forget" about={m.fact} disabled={!owner} onSure={() => decide(m, "forget")} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {replaced.length > 0 && (
+        <details>
+          <summary>Replaced or merged ({replaced.length})</summary>
+          <ul className="memories" aria-label="Memories that were replaced or merged">
+            {replaced.map((m) => (
+              <li key={m.id}>
+                <span>{m.fact}<small>{m.status === "merged" ? "merged into" : "replaced by"}: {m.by || "a memory that is gone"}</small></span>
+                <button disabled={!owner} aria-label={`Bring back: ${m.fact}`} onClick={() => decide(m, "restore")}>Bring back</button>
+                <Sure label="Forget" about={m.fact} disabled={!owner} onSure={() => decide(m, "forget")} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
   );
 }
 

@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Shell } from "@/components/Shell";
-import Puppy from "@/components/Puppy";
+import Face from "@/components/Face";
 import { api, type Store } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 
@@ -32,7 +32,7 @@ export default function Home() {
   return (
     <Shell>
       <div className="card hero">
-        <Puppy size={104} quiet />
+        <Face size={112} mood="happy" quiet />
         <div>
           <h1>Where will I live?</h1>
           <p className="muted">Give my new home a name, and I’ll start settling in.</p>
