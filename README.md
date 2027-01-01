@@ -1,6 +1,17 @@
-# Bumble Q's Brain
+<div align="center">
 
-Bumble Q is a talking robot pet made from an ordinary pan-tilt security camera.
+<img src="web/app/icon.svg" alt="Bumble Q, a white robot puppy" width="160">
+
+# Bumble Q
+
+**An open-source talking robot pet, made from an ordinary pan-tilt security camera.**
+
+Created by [Fazly Rabby Bhuiyan](https://github.com/rabbybhuiyah)
+
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+
+</div>
+
 Say "Bumble Q" and it turns to you, says "Assalamu alaikum!" and listens. It understands
 Bangla and English, answers in English, follows you with its head, tells you what it sees, and
 complains when you tap it on the head.
@@ -17,51 +28,66 @@ api/         Its memory of the day: FastAPI + PostgreSQL
 web/         The dashboard: my day, live view with watch spots, home settings
 ```
 
-**Contents:** [Run it](#run-it) · [Camera](#imou-camera-local-rtsp) · [The pet](#bumble-q-the-robot-pet) ·
-[How a talk works](#how-a-talk-works) · [Problems](#when-something-is-wrong) · [Tests](#tests) · [Metrics](#how-the-metrics-are-defined)
+**Contents:** [What you need](#what-you-need) · [Run it](#run-it) · [Camera](#imou-camera-local-rtsp) · [The pet](#bumble-q-the-robot-pet) ·
+[Make it yours](#make-it-yours) · [Problems](#when-something-is-wrong) · [Tests](#tests) · [Metrics](#how-the-metrics-are-defined) ·
+[Contributing](#contributing) · [License](#license)
+
+## What you need
+
+| For | You need |
+|---|---|
+| The dashboard | Docker |
+| The eyes | Python 3.11+ and a webcam, a video file or an RTSP camera |
+| The talking pet | An ONVIF pan-tilt camera with a speaker, and a [DeepSeek API key](https://platform.deepseek.com/) (paid by use) |
+
+It was made and measured with an Imou camera on Windows with an NVIDIA RTX 3060. Other cameras and systems may
+work but are not tested yet; reports are welcome. You can work on most of the code without a camera, because the tests stand in for it.
 
 ## Run it
 
-```bash
-docker compose up --build
-```
+**1. Get the code and start the dashboard.**
 
 ```bash
+git clone https://github.com/rabbybhuiyah/BumbleQ-AI-Pet-.git
+cd BumbleQ-AI-Pet-
+docker compose up --build -d
 docker compose exec api python -m scripts.seed_demo
 ```
 
 Open http://localhost:3000 and sign in with the login the seed prints. The seed
-writes **synthetic** history so the charts are not empty, and prints a device token.
+writes **synthetic** history so the charts are not empty. Keep the camera ID and the device token it prints.
+The API listens on port 8010.
 
-To add real measurements from a video (run from `edge/`, Python 3.11+):
+Before real use, set `SECRET_KEY` to a long random value: it encrypts the cameras' addresses. The database password in
+`docker-compose.yml` is for a computer of your own, not for a server on the internet.
+
+**2. Install the eyes** (from `edge/`, in a virtual environment if you like) and download the detector:
 
 ```bash
+cd edge
 pip install -r requirements.txt
-```
-
-To use the local webcam directly, set the source to `webcam://<index>`
-(OpenCV device index; on Windows DirectShow — probe indices with
-`python -c "import cv2;print([i for i in range(5) if cv2.VideoCapture(i, cv2.CAP_DSHOW).isOpened()])"`).
-Point a camera at it on the command line:
-
-```bash
-python -m agent.main --config samples/config.json --video cam-1=webcam://1 --print
-```
-
-or set the camera's stream URL to `webcam://1` in the dashboard and run the agent
-against the cloud (`--api ... --token ...`).
-
-```bash
 mkdir -p models && curl -L -o models/yolox_s.onnx https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.onnx
 ```
 
+**3. Try them on a video or a webcam.** This runs offline and prints the counts:
+
 ```bash
-python -m agent.main --api http://localhost:8000 --token DEVICE_TOKEN --video CAMERA_ID=clip.mp4 --end-now
+python -m agent.main --config samples/config.json --video cam-1=clip.mp4 --print
 ```
 
-Without `--video`, the agent reads each camera's RTSP address from the cloud
-configuration. `python -m agent.main --config samples/config.json --video cam-1=clip.mp4 --print`
-runs fully offline and prints the buckets.
+For a webcam use `cam-1=webcam://0`, where the number is the OpenCV device index. On Windows this lists the ones that open:
+
+```bash
+python -c "import cv2;print([i for i in range(5) if cv2.VideoCapture(i, cv2.CAP_DSHOW).isOpened()])"
+```
+
+**4. Send the counts to the dashboard:**
+
+```bash
+python -m agent.main --api http://localhost:8010 --token DEVICE_TOKEN --video CAMERA_ID=clip.mp4 --end-now
+```
+
+Without `--video`, the agent reads each camera's address, RTSP or `webcam://`, from the dashboard's settings.
 
 ### Imou camera (local RTSP)
 
@@ -126,6 +152,8 @@ pip install -r requirements-pet.txt
 ```bash
 python -m pet.config
 ```
+
+`pet.config` asks for the keys and saves them in `edge/.env`; [`edge/.env.example`](edge/.env.example) lists every setting.
 
 ```bash
 python -m pet.main
@@ -193,8 +221,8 @@ unsure nor replaced memories are sent to DeepSeek. What it sees and does goes to
 `edge/pet-memory-rules.json`, see `pet/rules.py`. To move older memories over, run `python -m pet.migrate` in `edge` to see what would
 change, and again with `--apply` while the pet is asleep; it makes a backup first.
 
-**Raspberry Pi.** `start-bumble-q.ps1` also keeps `link-pi.cmd` running, which connects a dashboard on a Pi whenever it is switched on. It needs an SSH key.
-Set `BUMBLE_PI=user@address` in `edge/.env` for another Pi, or `BUMBLE_PI=off` for none.
+**Raspberry Pi.** `start-bumble-q.ps1` also keeps `link-pi.cmd` running, which connects a dashboard on a Pi whenever it is switched on. It needs an SSH key,
+and `BUMBLE_PI=user@address` in `edge/.env`; without that line there is no Pi link.
 
 **Moods.** Touch and conversation make it happy; an arrival, a new thing in view or
 movement after a nap makes it alert, then curious; five minutes with nothing happening,
@@ -231,6 +259,17 @@ objects in view and where the person is go to DeepSeek. With what was said go a 
 the objects in view and roughly where the nearest person is go to DeepSeek, and the replies go to Microsoft Edge's online
 voice service. Turning the head moves the picture, so zones on that camera stop matching.
 
+### Make it yours
+
+Bumble Q still has its first family written into it: it calls its owner Rabby. To give it yours, change:
+
+- `PERSONA` in `edge/pet/brain.py`: its story, its owner and friends, its faith and its humour.
+- The fixed lines at the top of `edge/pet/main.py`, such as what it says when it misses its owner.
+- `aliases` in `edge/pet-memory-rules.json`: other spellings of a name that speech recognition may write.
+- The city in `edge/pet/salat.py` for prayer reminders (Dhaka by default).
+
+Moving these into a settings file would be a good first contribution.
+
 ### When something is wrong
 
 The pet writes what it does to `edge/pet.log`.
@@ -261,7 +300,7 @@ cd web && node e2e/smoke.mjs
 
 `edge` needs no camera, microphone or API key: they are stood in for. The API tests need a PostgreSQL database (`TEST_DATABASE_URL`, default
 `postgresql+psycopg://rv:rv@localhost:5432/retail_vision_test`). The smoke test
-needs the stack running with the demo seed loaded.
+needs Playwright, the stack running with the demo seed loaded, and the password the seed printed in `DEMO_PASSWORD`.
 
 ## How the metrics are defined
 
@@ -279,4 +318,17 @@ All metrics use a person's foot point (bottom centre of the detection box).
 
 Alerts, live-camera hardening (multi-camera load, device install package),
 self-serve billing, invitations and the marketing site are later phases.
-The person detector is YOLOX-s (Apache-2.0); the weights are downloaded, not committed.
+
+## Contributing
+
+Ideas, bug reports and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), or open an
+[issue](https://github.com/rabbybhuiyah/BumbleQ-AI-Pet-/issues). Good places to help: other camera models, Linux and macOS,
+more languages, and the settings file described under [Make it yours](#make-it-yours).
+
+## License
+
+Copyright 2026-2027 Fazly Rabby Bhuiyan. Licensed under the [Apache License 2.0](LICENSE): you may use, change and share it,
+also commercially, as long as you keep the license and the credits in [NOTICE](NOTICE).
+
+Models and libraries that are downloaded separately keep their own licenses. The person detector is YOLOX-s (Apache-2.0);
+its weights are not in this repository.
