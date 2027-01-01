@@ -93,7 +93,7 @@ foreach ($part in $parts) {
     Write-Good $part.Name
 }
 
-$piLink = ($env:BUMBLE_PI -ne 'off') -and [bool](Get-Command ssh.exe -ErrorAction SilentlyContinue)
+$piLink = $env:BUMBLE_PI -and ($env:BUMBLE_PI -ne 'off') -and [bool](Get-Command ssh.exe -ErrorAction SilentlyContinue)
 if ($piLink -and -not (Test-PiLink)) { Start-PiLink; $mine += 'pi link' }
 if ($piLink) { Write-Good 'Raspberry Pi link (it connects whenever the Pi is on)' }
 
