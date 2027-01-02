@@ -26,6 +26,9 @@ check((await page.textContent(".err")).includes("Wrong username or password"), "
 
 await page.fill("#password", process.env.DEMO_PASSWORD);
 await page.click("button.primary");
+await page.waitForURL("**/stores/*/bumble");
+check((await page.textContent("h1")).includes("Bumble Q"), "signing in opens Bumble Q's own page");
+await page.click('.nav a:has-text("My day")');
 await page.waitForURL("**/stores/*");
 await page.waitForSelector(".chart svg path");
 const visitors = await page.textContent(".tile .v");
@@ -73,6 +76,7 @@ await page.click('tr:has-text("E2E box") button:has-text("Remove")');
 await page.waitForSelector('tr:has-text("E2E box")', { state: "detached" });
 
 await page.setViewportSize({ width: 390, height: 844 });
+await page.click('button[aria-label="Menu"]');
 await page.click('.nav a:has-text("My day")');
 await page.waitForSelector(".chart svg path");
 const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
