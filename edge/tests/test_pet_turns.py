@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pet import brain, ears, idle, main, turns
+from pet import family, brain, ears, idle, main, turns
 from tests.test_pet_mood import body, spoken  # noqa: F401
 
 BLOCK = 1024
@@ -186,13 +186,14 @@ def words_for(pet, fake, name):
     return " ".join(p[0] for p in spoken(fake) if isinstance(p, tuple))
 
 
-def test_only_treeeno_gets_the_hug(body):  # noqa: F811
+def test_someone_special_has_a_hello_of_her_own(body, monkeypatch):  # noqa: F811
     pet, fake, clock = body
+    monkeypatch.setattr(family, "NOW", family.Family(hellos={"ayesha": "Hello, Ayesha! Come hug me!"}))
     pet.awake_until = clock[0] + 40  # in the middle of a talk
-    said = words_for(pet, fake, "Trina")
-    assert "Treenaa Apu!!" in said and "looking very pretty" in said and "Come hug me" in said
+    said = words_for(pet, fake, "Ayesha")
+    assert "Come hug me" in said
     fake.did.clear()
-    assert "Treenaa" not in words_for(pet, fake, "Trina")  # not again a moment later
+    assert "hug" not in words_for(pet, fake, "Ayesha")  # not again a moment later
 
 
 def test_others_do_not(body):  # noqa: F811
@@ -202,8 +203,17 @@ def test_others_do_not(body):  # noqa: F811
 
 
 def test_its_heart_is_in_its_personality():
-    for part in ("Your religion is Islam", "your first word is \"Alhamdulillah!\"", "Fuaad", "never, ever be his friend", "never\nthreaten him", "Feel first"):
+    for part in ("Your religion is Islam", "your first word is \"Alhamdulillah!\"", "Feel first"):
         assert part in brain.PERSONA
+
+
+def test_the_people_special_to_it_come_from_a_private_file(tmp_path):
+    example = family.load(family.FILE.with_name("pet-family.example.json"))
+    assert "Ayesha" in example.about and "waiting for you" in example.hello("AISHA") and example.hello("Mitu") is None
+    assert family.load(tmp_path / "none.json") == family.Family()
+    for broken in ("{", "[]", '{"hellos": [{"say": "Hi"}]}'):
+        (tmp_path / "broken.json").write_text(broken, encoding="utf-8")
+        assert family.load(tmp_path / "broken.json") == family.Family()
 
 
 def test_the_same_way_twice_is_one_movement():

@@ -620,5 +620,5 @@ def test_learns_a_name_only_from_an_introduction(text, name):
 
 
 def test_knows_its_origin_story():
-    for part in ("loved to jump", "a car hit you", "Rabby saved you", "going out into nature", "your only friend is Treeeno"):
+    for part in ("loved to jump", "a car hit you", "Rabby saved you", "going out into nature"):
         assert part in brain.PERSONA

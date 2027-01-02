@@ -1,0 +1,10 @@
+name: An idea
+description: Suggest something new for Bumble Q
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should he be able to do, and why?
+    validations:
+      required: true
