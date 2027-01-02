@@ -33,17 +33,17 @@ eyes, ears, voice and neck are a pan-tilt security camera, and his brain is this
 ## How it works
 
 ```mermaid
-flowchart LR
-  C[Pan-tilt camera] -- sound --> E[Hearing<br/>faster-whisper]
-  C -- picture --> S[Sight<br/>YOLOX]
-  E -- words --> B[Brain<br/>DeepSeek]
-  S -- who and what is there --> B
-  M[(Memory)] <--> B
-  B -- sentences --> V[Voice<br/>Edge TTS]
-  V -- sound --> C
-  S -- where you are --> H[Head movement]
-  H --> C
-  S -- counts --> D[Dashboard<br/>FastAPI and Next.js]
+flowchart TB
+  C["Camera: hears and sees you"] --> E["Hearing<br/>faster-whisper"]
+  C --> S["Sight<br/>YOLOX"]
+  E --> B["Brain<br/>DeepSeek"]
+  S --> B
+  S --> D["Dashboard<br/>FastAPI and Next.js"]
+  M[("Memory")] <--> B
+  B --> V["Voice<br/>Edge TTS"]
+  S --> H["Head movement"]
+  V --> A["Camera: answers and turns to you"]
+  H --> A
 ```
 
 Hearing, sight, faces, voices and memory stay on your computer. Your words, with the few memories that fit the moment, go to DeepSeek, and
