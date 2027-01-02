@@ -33,7 +33,7 @@ import numpy as np
 from agent.control import Guard
 from agent.uplink import Uplink
 
-from . import commands, config, faces, idle, meet, phone, rules, salat, settings, status, things, turns, voice
+from . import commands, config, faces, family, idle, meet, phone, rules, salat, settings, status, things, turns, voice
 from .brain import Brain
 from .memory import TALKS, Memory, Talks
 from .camera import Head, Speaker
@@ -103,10 +103,6 @@ LANGUAGES = {"en": "English", "bn": "Bangla"}
 SEARCHING = {"en": "Let me find you!", "bn": "দাঁড়াও, তোমাকে খুঁজছি!"}
 GREET_AGAIN = 1800.0  # seconds until it greets the same person by name again
 FACE_SECONDS = 4.0  # how long it looks for a face it knows before it introduces itself
-# Rabby's wife, a doctor and its dearest friend, has a hello of her own, and nobody else gets it. It is not in capitals: the voice
-# would spell "APU" letter by letter.
-DEAREST = {"trina", "treena", "treenaa", "treeno", "treenoo", "treeno apu", "treeeno", "treeenoo"}
-HELLO_DEAREST = "Hello! Treenaa Apu!! You are looking very pretty! Come hug me!"
 HELLO = {"en": ("{}! It's you! I know that face!", "Buzz buzz! Hello {}, I was hoping it was you!", "Look who is here! Hi {}!"),
          "bn": ("আরে, {}! তোমাকে দেখেই চিনে ফেলেছি!", "{} এসেছে! কী মজা!", "এই যে {}! আমি তোমার কথাই ভাবছিলাম!")}
 STRANGE_SECONDS = 4.0  # how long an unknown face must stay in view before it asks who that is
@@ -406,7 +402,7 @@ class Pet:
             log.info("mood: %s", mood.name)
         if mood.resting or not sees or mood.sulking:
             return
-        dearest = [f for f in self._who() if f[0].casefold() in DEAREST and now - self.greeted.get(f[0], float("-inf")) >= GREET_AGAIN]
+        dearest = [f for f in self._who() if family.NOW.hello(f[0]) and now - self.greeted.get(f[0], float("-inf")) >= GREET_AGAIN]
         if dearest and not talking and not self.ears.voice_now():  # even in the middle of a talk with someone else
             self.greet_by, self.unanswered = None, 0
             self._met(now)
@@ -894,8 +890,8 @@ class Pet:
     def _hello(self, friends: list[tuple[str, str]]) -> str:
         names = [bangla if self.language == "bn" else name for name, bangla in friends]
         log.info("recognised: %s", ", ".join(name for name, _ in friends))
-        if any(name.casefold() in DEAREST for name, _ in friends):
-            return HELLO_DEAREST
+        if special := next((hello for name, _ in friends if (hello := family.NOW.hello(name))), None):
+            return special
         return random.choice(HELLO[self.language]).format((" আর " if self.language == "bn" else " and ").join(names))
 
     def _faces_note(self) -> str:
@@ -1139,7 +1135,7 @@ def main() -> int:
               shake=shake, see=see, live=settings.Live(), faces=known, voices=voices, events=events)
     # The fixed lines for a tap and for waking up are synthesised once, in the background, so they
     # can be said the very moment they are needed instead of waiting for the voice service.
-    threading.Thread(target=voice.preload, args=((HELLO_DEAREST,) + WHAT_SOUND + WHAT_MOVES + NOTICE["en"] + OUCH + phone.EVERY,), daemon=True).start()
+    threading.Thread(target=voice.preload, args=(tuple(family.NOW.hellos.values()) + WHAT_SOUND + WHAT_MOVES + NOTICE["en"] + OUCH + phone.EVERY,), daemon=True).start()
     threading.Thread(target=pet.salat.refresh, daemon=True).start()  # today's prayer times, for the reminders
     if args.status_port:
         panel = Panel(pet, camera.id, Guard(args.api), lambda: shared.private(camera.id))

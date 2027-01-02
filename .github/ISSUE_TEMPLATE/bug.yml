@@ -1,0 +1,32 @@
+name: Something is wrong
+description: Report a bug in the pet, his eyes, the server or the dashboard
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please leave out API keys, camera addresses (they contain the camera's password), faces and memories.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again?
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Your setup
+      placeholder: Camera model, operating system, graphics card
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Lines from edge/pet.log or edge/agent.log
+      description: Read them first and remove what people said and any address.
+      render: text

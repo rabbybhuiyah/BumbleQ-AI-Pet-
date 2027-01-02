@@ -2,7 +2,7 @@
 
 Run it from the edge/ folder with the edge venv python (it imports pet/ and agent/ from cwd):
 
-    cd C:\\Users\\rabbybhn\\Desktop\\YTP-\\edge
+    cd edge
     .\\.venv\\Scripts\\python.exe scripts\\reboot_camera.py             # check, reboot only if DESCRIBE fails
     .\\.venv\\Scripts\\python.exe scripts\\reboot_camera.py --force    # always reboot
 
